@@ -23,3 +23,6 @@ CryptoDataAPI Hobbyist: 1000/day и 10/min после email verification, 100/da
 
 ## Обновление владельца 28.11: active11 only (DCA-20261128-18)
 Сменяет план 19-парной сверки выше. Только 11 enabled, 528 scheduled/day, 422 extra, 50 safety; семь суток parity = 22176 свечей. 8 excluded не опрашиваются и не возвращаются автоматически. Старые 19-парные отчёты только история. API не подключён.
+
+## 29.11: synthetic quota ledger
+Отдельная schema и CrosscheckQuota, только synthetic=true. Single INSERT SELECT резервирует попытку атомарно; все outcomes считаются, settlement + guard в batch. 429 сохраняет cooldown, denied останавливает будущие claims без автоматического reset. Unique IDs сохраняются; retention и эксплуатационные limits ещё открыты. Ни один запрос не выполняется модулем. Будущий adapter должен немедленно после reserved сделать не более одной попытки, не использовать старые резервы после рестарта, fail closed при ошибке ledger; проверить фактический лимит провайдера, лицензию и реальный clock/transport перед live. Не подключено к Worker.
