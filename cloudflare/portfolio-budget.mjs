@@ -53,6 +53,25 @@ export function changeBudget(s,raw,expected){
   const settings=config({...s.settings,...raw});
   return {...s,revision:s.revision+1,settingsVersion:s.settingsVersion+1,settings};
 }
+function planForSettings(settings){
+  const b=floor(units(settings.capital)/BigInt(settings.maxCycles));
+  return b>0n?dcaPlan({cycleBudget:text(b),feeRate:settings.feeRate}):null;
+}
+// Pure preview of allocated capital only. It never credits cash or authorizes a trade.
+export function previewCapitalChange(s,{capital,expectedRevision}){
+  if(typeof capital!=='string')throw Error('Capital must be an exact decimal string');
+  const next=changeBudget(s,{capital},expectedRevision);
+  const before=budgetSummary(s),after=budgetSummary(next),plan=planForSettings(next.settings);
+  const reasons=[];
+  if(after.active>=next.settings.maxCycles)reasons.push('MAX_ACTIVE_CYCLES');
+  if(units(after.deficit)>0n)reasons.push('EXISTING_RESERVE_DEFICIT');
+  if(!plan)reasons.push('NO_CYCLE_BUDGET');
+  else if(!plan.valid)reasons.push('INVALID_LADDER');
+  else if(units(plan.total)>units(after.available))reasons.push('INSUFFICIENT_FULL_LADDER_RESERVE');
+  return {planningOnly:true,expectedRevision:s.revision,previousCapital:s.settings.capital,
+    proposedCapital:next.settings.capital,unchangedFreeCash:s.settings.freeCash,
+    before,after,nextPlan:plan,existingPlansUnchanged:true,reasons};
+}
 export function reserveCycle(s,{id,symbol,expectedRevision}){
   revision(s,expectedRevision);
   if(typeof id!=='string'||!id.trim()||id.length>128)throw Error('Invalid reservation ID');
@@ -68,9 +87,8 @@ export function reserveCycle(s,{id,symbol,expectedRevision}){
   if(a.some(x=>x.symbol===symbol))return reject('SYMBOL_ALREADY_RESERVED');
   if(a.length>=s.settings.maxCycles)return reject('MAX_ACTIVE_CYCLES');
   if(units(summary.deficit)>0n)return reject('EXISTING_RESERVE_DEFICIT');
-  const b=floor(units(s.settings.capital)/BigInt(s.settings.maxCycles));
-  if(b<=0n)return reject('NO_CYCLE_BUDGET');
-  const plan=dcaPlan({cycleBudget:text(b),feeRate:s.settings.feeRate});
+  const plan=planForSettings(s.settings);
+  if(!plan)return reject('NO_CYCLE_BUDGET');
   if(!plan.valid)return reject('INVALID_LADDER');
   if(units(plan.total)>units(summary.available))return reject('INSUFFICIENT_FULL_LADDER_RESERVE');
   const reservation={id,symbol,status:'reserved',settingsVersion:s.settingsVersion,plan};
