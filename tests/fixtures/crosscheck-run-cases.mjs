@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import {runSyntheticCrosscheck} from '../../cloudflare/crosscheck-run.mjs';
+const step=300000,t=Date.UTC(2026,10,29,2),start=t-step,end=t;
+const reference={venue:'BINANCE',market:'SPOT',symbol:'ADAUSDT',interval:'5m',start,end,rows:[{time:start,closeTime:end-1,open:100,high:101,low:99,close:100}]};
+export async function exerciseCrosscheck(db){
+ let now=t,calls=0,response={status:200,data:structuredClone(reference)},throwTransport=false;
+ const request=id=>({synthetic:true,id:'extra:'+id,kind:'extra',symbol:'ADAUSDT',start,end,reference});
+ const ports={clock:()=>now,transport:async req=>{calls++;assert.equal(req.symbol,'ADAUSDT');assert.equal(req.interval,'5m');if(throwTransport)throw Error('fixture private error');return response;}};
+ const run=(id,override={},p=ports)=>runSyntheticCrosscheck(db,{...request(id),...override},p);
+ assert.equal((await run('no-reference',{reference:null})).reason,'reference-unavailable');
+ assert.equal(calls,0);
+ const first=await run('first');assert.equal(first.status,'match');assert.equal(first.productionAllowed,false);assert.equal(calls,1);
+ assert.equal((await run('first')).reason,'quota-not-reserved');assert.equal(calls,1);
+ response={status:200,data:{...reference,rows:[{...reference.rows[0],low:98}]}};
+ assert.equal((await run('conflict')).reason,'candidate-rejected');assert.equal(calls,2);
+ response={status:200,data:{...reference,market:'FUTURES'}};
+ assert.equal((await run('wrong-market')).reason,'candidate-rejected');assert.equal(calls,3);
+ throwTransport=true;
+ assert.equal((await run('timeout')).reason,'transport-uncertain');assert.equal(calls,4);throwTransport=false;
+ response={status:429,retryAfterMs:60000};
+ assert.equal((await run('429')).reason,'rate-limited');assert.equal(calls,5);
+ assert.equal((await run('blocked')).reason,'quota-not-reserved');assert.equal(calls,5);
+ now+=60000;response={status:451};
+ assert.equal((await run('denied')).reason,'access-denied');assert.equal(calls,6);
+ assert.equal((await run('halted')).reason,'quota-not-reserved');assert.equal(calls,6);
+ const rows=(await db.prepare('SELECT outcome FROM dev_crosscheck_attempts ORDER BY reserved_at,id').all()).results;
+ assert.equal(rows.length,6);assert.deepEqual(rows.map(r=>r.outcome).sort(),['denied','failed','failed','ok','rate-limited','uncertain'].sort());
+ await db.prepare('DROP TABLE dev_crosscheck_guard').run();
+ assert.equal((await run('storage')).reason,'quota-unavailable');assert.equal(calls,6);
+}
