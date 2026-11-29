@@ -7,6 +7,8 @@ on:
       - 'scripts/check-development-d1.mjs'
       - 'scripts/check-development-crosscheck-quota.mjs'
       - 'tests/fixtures/crosscheck-quota-cases.mjs'
+      - 'scripts/check-development-crosscheck-cache.mjs'
+      - 'tests/fixtures/crosscheck-cache-cases.mjs'
       - 'scripts/check-development-ledger-migration.mjs'
       - 'scripts/read-legacy-reconciliation.mjs'
       - 'scripts/check-development-ledger-access.mjs'
@@ -43,3 +45,5 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-ledger-pagination.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-trade-cycle.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-crosscheck-quota.mjs
+
+      - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-crosscheck-cache.mjs

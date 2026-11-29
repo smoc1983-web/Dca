@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import {CrosscheckCache} from '../../cloudflare/crosscheck-cache.mjs';
+const step=300000,now=Date.UTC(2026,10,29,2),start=now-3*step,end=now;
+const common={synthetic:true,venue:'BINANCE',market:'SPOT',symbol:'ADAUSDT',interval:'5m',start,end,now};
+const rows=Array.from({length:3},(_,i)=>({time:start+i*step,closeTime:start+(i+1)*step-1,open:100,high:101,low:99,close:100}));
+const primary={...common,source:'primary',rows,evidence:'a'.repeat(64)};
+const candidate={...common,source:'candidate',rows,evidence:'b'.repeat(64)};
+export async function exerciseCache(db){
+ const c=new CrosscheckCache(db);
+ assert.equal((await c.compare(common)).status,'unverified');
+ assert.equal((await c.put(primary)).inserted,3);
+ const missing=await c.compare(common);assert.equal(missing.missingCandidate,3);assert.equal(missing.compared,0);
+ assert.equal((await new CrosscheckCache(db).put(primary)).inserted,0);
+ assert.equal((await c.put(candidate)).inserted,3);
+ const matched=await c.compare(common);assert.equal(matched.status,'match');assert.equal(matched.compared,3);assert.equal(matched.productionAllowed,false);
+ const conflict=structuredClone(candidate);conflict.rows[1].low=98;
+ assert.equal((await c.put(conflict)).status,'rejected-or-unavailable');
+ assert.equal((await c.compare(common)).status,'match');
+ await db.prepare("DELETE FROM dev_crosscheck_candles WHERE source='candidate'").run();
+ assert.equal((await c.put(conflict)).inserted,3);
+ const diff=await c.compare(common);assert.equal(diff.status,'mismatch');assert.deepEqual(diff.firstMismatch,{time:start+step,fields:['low']});
+ await assert.rejects(c.put({...primary,symbol:'BCHUSDT'}),/identity/);
+ await assert.rejects(c.put({...primary,market:'FUTURES'}),/identity/);
+ await assert.rejects(c.put({...primary,now:now-1}),/window/);
+ await assert.rejects(c.put({...primary,rows:rows.slice(1)}),/batch/);
+ await assert.rejects(c.put({...primary,rows:[rows[0],rows[0],rows[2]]}),/noncontiguous/);
+ const lateNow=now+49*60*60000;
+ const later={...primary,now:lateNow,start:lateNow-step,end:lateNow,rows:[{...rows[0],time:lateNow-step,closeTime:lateNow-1}]};
+ assert.equal((await c.put(later)).inserted,1);
+ assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM dev_crosscheck_candles').first()).n,1);
+ await db.prepare('DROP TABLE dev_crosscheck_candles').run();
+ assert.equal((await c.compare(common)).reason,'storage-unavailable');
+}
