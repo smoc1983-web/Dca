@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createBudget,dcaPlan,budgetSummary,changeBudget,reserveCycle,releaseUnfilled} from '../cloudflare/portfolio-budget.mjs';
+import {createBudget,dcaPlan,budgetSummary,changeBudget,previewCapitalChange,reserveCycle,releaseUnfilled} from '../cloudflare/portfolio-budget.mjs';
 const settings=(o={})=>({policy:'equal-slots-v1',capital:'800',freeCash:'800',maxCycles:1,feeRate:'0.001',...o});
 const reserve=(s,id='one',symbol='ADAUSDT')=>reserveCycle(s,{id,symbol,expectedRevision:s.revision});
 test('DCA plan scales 400/800/1600 and reserves fees',()=>{
@@ -56,4 +56,30 @@ test('JSON recovery retains reservation and settings version; lower max does not
   assert.deepEqual(budgetSummary(restored),budgetSummary(s));assert.equal(budgetSummary(restored).overCycleLimit,true);
   assert.equal(reserve(restored,'three','ETHUSDT').reason,'MAX_ACTIVE_CYCLES');
   assert.equal(restored.reservations.length,2);
+});
+
+
+test('capital preview preserves five-slot policy, existing ladder and independent cash pool',()=>{
+  const s=reserve(createBudget(settings({maxCycles:5}))).state;
+  const frozen=structuredClone(s);
+  const p=previewCapitalChange(s,{capital:'1600',expectedRevision:s.revision});
+  assert.equal(p.planningOnly,true);assert.equal(p.previousCapital,'800');assert.equal(p.proposedCapital,'1600');
+  assert.equal(p.unchangedFreeCash,'800');assert.equal(p.nextPlan.orders[0].nominal,'10');
+  assert.deepEqual(p.before,p.after);assert.deepEqual(p.reasons,[]);assert.deepEqual(s,frozen);
+  const changed=changeBudget(s,{capital:'1600'},s.revision);
+  const result=reserve(changed,'two','BTCUSDT');assert.equal(result.status,'reserved');
+  assert.deepEqual(result.reservation.plan,p.nextPlan);assert.deepEqual(result.state.reservations[0],frozen.reservations[0]);
+  const lower=previewCapitalChange(s,{capital:'50',expectedRevision:s.revision});
+  assert.equal(lower.after.available,'0');assert.ok(lower.reasons.includes('EXISTING_RESERVE_DEFICIT'));
+  assert.equal(reserve(changeBudget(s,{capital:'50'},s.revision),'two','BTCUSDT').reason,'EXISTING_RESERVE_DEFICIT');
+  assert.deepEqual(s,frozen);
+});
+test('capital preview rejects stale or invalid input and reports no room without authorizing trades',()=>{
+  let s=createBudget(settings({maxCycles:5}));
+  for(let i=0;i<5;i++){const r=reserve(s,'cycle-'+i,['ADA','BTC','ETH','SOL','TRX'][i]+'USDT');assert.equal(r.status,'reserved');s=r.state;}
+  assert.ok(previewCapitalChange(s,{capital:'1600',expectedRevision:s.revision}).reasons.includes('MAX_ACTIVE_CYCLES'));
+  const zero=previewCapitalChange(s,{capital:'0',expectedRevision:s.revision});assert.equal(zero.nextPlan,null);
+  assert.ok(zero.reasons.includes('NO_CYCLE_BUDGET'));assert.ok(zero.reasons.includes('EXISTING_RESERVE_DEFICIT'));
+  for(const capital of [-1,800,'-1','NaN','1e3'])assert.throws(()=>previewCapitalChange(s,{capital,expectedRevision:s.revision}));
+  assert.throws(()=>previewCapitalChange(s,{capital:'800',expectedRevision:s.revision-1}),/Stale/);
 });
