@@ -84,6 +84,19 @@ export class BudgetStore{
         if(raw.kind==='change'){
           if(raw.confirmed!==true)throw Error('Budget change must be confirmed');
           next=changeBudget(s,raw.settings,s.revision);
+        }else if(raw.kind==='confirmCapital'){
+          // Allocation is not a cash transfer or authorization to reserve or trade.
+          if(raw.confirmed!==true||typeof raw.capital!=='string'||units(raw.capital)<0n)
+            throw Error('Explicit valid capital confirmation required');
+          if(raw.previousCapital!==s.settings.capital)throw new LedgerWriteConflict('Stale previous capital');
+          if(!Number.isSafeInteger(raw.expectedLedgerRevision)||raw.expectedLedgerRevision!==ledger.revision)
+            throw new LedgerWriteConflict('Stale ledger revision');
+          const cash=await readCashAudit(this.db);cashRevision=cash.revision;
+          if(!Number.isSafeInteger(raw.expectedCashRevision)||raw.expectedCashRevision!==cashRevision)
+            throw new LedgerWriteConflict('Stale cash revision');
+          // The existing conditional INSERT pins budget, ledger and cash heads atomically.
+          // A lower capital can expose a deficit; existing reserves are never rewritten.
+          next=changeBudget(s,{capital:raw.capital},s.revision);
         }else if(raw.kind==='reserve'){
           const summary=summarizeBudget(s,fills);
           if(summary.flags.length||units(summary.deficit)>0n)return {status:'rejected',reason:'RECONCILIATION_REQUIRED'};

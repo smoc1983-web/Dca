@@ -29,6 +29,7 @@ function accountDirectory(accounts){
 const writeKeys=new Set(['kind','opId','execution','expectedVersion','reason','expectedBudgetRevision']);
 const reviewKeys=new Set(['opId','cycleId','expectedBudgetRevision','expectedLedgerRevision','expectedCashRevision','ordersReviewed']);
 const previewKeys=new Set(['opId','capital']);
+const confirmKeys=new Set(['opId','capital','previousCapital','expectedBudgetRevision','expectedLedgerRevision','expectedCashRevision','confirmed']);
 const maxBodyBytes=8192;
 const revision=value=>Number.isSafeInteger(value)&&value>=0;
 
@@ -83,6 +84,18 @@ function correctionReview(body,account,now){
   expectedRevision:expectedBudgetRevision,expectedLedgerRevision,expectedCashRevision};
 }
 
+function capitalConfirmation(body,account,now){
+ const {opId,capital,previousCapital,expectedBudgetRevision,expectedLedgerRevision,expectedCashRevision,confirmed}=body;
+ try{
+  if(Object.keys(body).some(k=>!confirmKeys.has(k))||confirmed!==true||
+     ![expectedBudgetRevision,expectedLedgerRevision,expectedCashRevision].every(revision)||
+     typeof capital!=='string'||typeof previousCapital!=='string'||units(capital)<0n||units(previousCapital)<0n)
+   throw Error('Invalid confirmation');
+ }catch{throw new LedgerWriteValidation('Invalid capital confirmation');}
+ return {kind:'confirmCapital',opId:'http:'+opId,actor:account.id,recordedAt:now,confirmed:true,
+  capital,previousCapital,expectedRevision:expectedBudgetRevision,expectedLedgerRevision,expectedCashRevision};
+}
+
 function executionPage(params){
  const options={};
  for(const [name,value] of params){
@@ -101,9 +114,10 @@ export default {
   const budget=url.pathname==='/ledger/budget';
   const review=url.pathname==='/ledger/budget/review-correction';
   const preview=url.pathname==='/ledger/budget/preview-capital';
-  if(env.DEV_LEDGER_MODE!=='synthetic'||(!ledger&&!paged&&!budget&&!review&&!preview)||(!paged&&url.search))
+  const confirm=url.pathname==='/ledger/budget/confirm-capital';
+  if(env.DEV_LEDGER_MODE!=='synthetic'||(!ledger&&!paged&&!budget&&!review&&!preview&&!confirm)||(!paged&&url.search))
    return reply({status:'not-found'},404);
-  const allowed=ledger?['GET','POST']:(review||preview)?['POST']:['GET'];
+  const allowed=ledger?['GET','POST']:(review||preview||confirm)?['POST']:['GET'];
   if(!allowed.includes(request.method))return reply({status:'method-not-allowed'},405,{Allow:allowed.join(', ')});
   const accounts=accountDirectory(env.DEV_LEDGER_ACCOUNTS);
   if(!accounts)return unavailable();
@@ -112,7 +126,7 @@ export default {
   const account=accounts[matches.indexOf(true)];
   if(!account)return reply({status:'unauthorized'},401,{'WWW-Authenticate':'Bearer'});
   if(request.method==='POST'&&account.canWrite!==true)return reply({status:'forbidden'},403);
-  if((budget||review||preview)&&account.budgeted!==true)return reply({status:'not-found'},404);
+  if((budget||review||preview||confirm)&&account.budgeted!==true)return reply({status:'not-found'},404);
   try{
    const db=env[account.binding];
    const marker=await db.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
@@ -129,7 +143,7 @@ export default {
      const result=await new CashStore(db).previewCapital({capital:body.capital,now});
      return reply({status:'available',accountId:account.id,...result});
     }
-    const command=review?correctionReview(body,account,now):manualCommand(body,account,now);
+    const command=confirm?capitalConfirmation(body,account,now):review?correctionReview(body,account,now):manualCommand(body,account,now);
     if(account.budgeted===true){
      const {status,state}=await new BudgetStore(db).apply(command,{serverTimestamp:true});
      return reply({status,budgetRevision:state.revision},status==='stored'?201:200);
@@ -151,7 +165,7 @@ export default {
    const {revision,executions,cycles}=await store.snapshot();
    return reply({status:'available',accountId:account.id,revision,executions,cycles});
   }catch(error){
-   if(error instanceof LedgerWriteValidation)return reply({status:preview?'invalid-preview':review?'invalid-review':'invalid-execution'},400);
+   if(error instanceof LedgerWriteValidation)return reply({status:confirm?'invalid-confirmation':preview?'invalid-preview':review?'invalid-review':'invalid-execution'},400);
    if(error instanceof LedgerWriteConflict)return reply({status:'conflict'},409);
    return unavailable();
   }

@@ -114,7 +114,24 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.deepEqual(await call('/ledger',200),view);
  assert.deepEqual(await status(),settledStatus);
  assert.deepEqual(await cashReport(cash),report);
- return {executions:view.executions.length,held:reservation.summary.held,
+ // Exercise the protected allocation update after the original cycle's acceptance.
+ const p=await call('/ledger/budget/preview-capital',200,{opId:'final-preview',capital:'1600'});
+ const update={opId:'confirm-capital',capital:p.proposedCapital,previousCapital:p.previousCapital,confirmed:true,
+  expectedBudgetRevision:p.budgetRevision,expectedLedgerRevision:p.ledgerRevision,expectedCashRevision:p.cashRevision};
+ const beforeChange=await budget.snapshot();
+ await call('/ledger/budget/confirm-capital',400,{...update,confirmed:false});
+ await call('/ledger/budget/confirm-capital',400,{...update,freeCash:'1600'});
+ await call('/ledger/budget/confirm-capital',409,{...update,expectedCashRevision:p.cashRevision+1});
+ assert.deepEqual(await call('/ledger/budget/confirm-capital',201,update),{status:'stored',budgetRevision:p.budgetRevision+1});
+ assert.equal((await call('/ledger/budget/confirm-capital',200,update)).status,'duplicate');
+ await call('/ledger/budget/confirm-capital',409,{...update,capital:'1700'});
+ const changed=await budget.snapshot();
+ assert.equal(changed.state.settings.capital,'1600');assert.equal(changed.state.settings.freeCash,beforeChange.state.settings.freeCash);
+ assert.deepEqual(changed.state.reservations,beforeChange.state.reservations);
+ assert.deepEqual(await call('/ledger',200),view);
+ const afterChange=await status();
+ assert.equal(afterChange.cashRevision,p.cashRevision);assert.equal(afterChange.ledgerRevision,p.ledgerRevision);
+ return {capitalChangeRevision:afterChange.budgetRevision,executions:view.executions.length,held:reservation.summary.held,
   remainingReserve:report.remainingReserve,pnl:report.realizedTradingPnl,cash:report.expectedQuoteCash,
   budgetRevision:settledStatus.budgetRevision,ledgerRevision:settledStatus.ledgerRevision,cashRevision:settledStatus.cashRevision};
 }

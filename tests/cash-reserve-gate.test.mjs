@@ -81,3 +81,35 @@ test('capital preview recognizes overfilled position rather than the planned res
  assert.equal(p.ledgerRevision,1);assert.ok(Number(p.after.held)>800);assert.ok(Number(p.after.deficit)>0);
  assert.equal(p.afterCash.conservativeNewCash,'0');assert.ok(p.reasons.includes('RECONCILIATION_REQUIRED'));
 });
+
+
+function confirmFrom(p,opId,extra={}){
+ return cmd('confirmCapital',opId,p.budgetRevision,{capital:p.proposedCapital,previousCapital:p.previousCapital,
+  expectedLedgerRevision:p.ledgerRevision,expectedCashRevision:p.cashRevision,...extra});
+}
+test('confirmed allocated capital preserves actual cash, open plan and history, and is idempotent',async t=>{
+ const {b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const before=await b.snapshot(),cashBefore=await c.load(),ledgerBefore=await b.ledger.snapshot();
+ const p=await c.previewCapital({capital:'50',now:10}),change=confirmFrom(p,'lower');
+ const result=await b.apply(change,{serverTimestamp:true});assert.equal(result.status,'stored');
+ assert.equal(result.state.settings.capital,'50');assert.equal(result.state.settings.freeCash,'800');
+ assert.deepEqual(result.state.reservations,before.state.reservations);assert.ok(Number(result.summary.deficit)>0);
+ assert.deepEqual(await c.load(),cashBefore);assert.deepEqual(await b.ledger.snapshot(),ledgerBefore);
+ assert.equal((await b.apply({...change,recordedAt:11},{serverTimestamp:true})).status,'duplicate');
+ await assert.rejects(b.apply({...change,capital:'60'},{serverTimestamp:true}),/Conflicting budget operation/);
+ assert.equal((await b.apply({...reserve,opId:'another',id:'d',symbol:'BTCUSDT',expectedRevision:2})).reason,'RECONCILIATION_REQUIRED');
+});
+test('capital confirmation rejects stale budget, ledger and cash, missing confirmation, and cash CAS race',async t=>{
+ let c,armed=false;
+ const f=await fixture(t,{intercept:async sql=>{
+  if(armed&&sql.includes('INSERT INTO dev_budget_audit')){armed=false;await c.write(obs('800','0',2,'race-observation'));}
+ }});c=f.c;const b=f.b;await c.write(obs());
+ const p=await c.previewCapital({capital:'900',now:10}),change=confirmFrom(p,'change');
+ for(const [extra,pattern] of [[{expectedRevision:1},/Stale budget/],[{expectedLedgerRevision:1},/Stale ledger/],
+  [{expectedCashRevision:1},/Stale cash/],[{previousCapital:'799'},/Stale previous capital/],[{confirmed:false},/confirmation required/]]){
+  await assert.rejects(b.apply({...change,...extra}),pattern);
+ }
+ armed=true;await assert.rejects(b.apply(change),/Stale cash/);assert.equal((await b.snapshot()).state.settings.capital,'800');
+ const fresh=await c.previewCapital({capital:'900',now:10});assert.equal((await b.apply(confirmFrom(fresh,'fresh'))).status,'stored');
+ assert.equal((await b.snapshot()).state.settings.freeCash,'800');
+});
