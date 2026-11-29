@@ -59,3 +59,25 @@ test('cash guard cannot be disabled by settings change',async t=>{
  const state=(await b.snapshot()).state;assert.equal(state.cashGuardMaxAgeMs,100);
  assert.equal((await b.apply({...reserve,expectedRevision:1})).reason,'CASH_RECONCILIATION_REQUIRED');
 });
+
+
+test('capital preview uses actual held funds and the three journal revisions without writes',async t=>{
+ const {b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const before=await b.snapshot(),cashBefore=await c.load();
+ const p=await c.previewCapital({capital:'1600',now:10});
+ assert.equal(p.budgetRevision,1);assert.equal(p.ledgerRevision,0);assert.equal(p.cashRevision,2);
+ assert.equal(p.unchangedFreeCash,'800');assert.equal(p.nextPlan.orders[0].nominal,'50');
+ assert.equal(p.tradeAuthorized,false);assert.ok(p.reasons.includes('MAX_ACTIVE_CYCLES'));
+ const low=await c.previewCapital({capital:'50',now:10});assert.equal(low.after.available,'0');assert.ok(low.afterCash.flags.includes('BUDGET_DEFICIT'));
+ assert.deepEqual(await b.snapshot(),before);assert.deepEqual(await c.load(),cashBefore);
+ const stale=await c.previewCapital({capital:'800',now:106});assert.ok(stale.afterCash.flags.includes('STALE_OBSERVATION'));
+ assert.equal(stale.afterCash.conservativeNewCash,'0');
+});
+test('capital preview recognizes overfilled position rather than the planned reserve',async t=>{
+ const {b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const e={source:'manual',confirmed:true,id:'b',cycleId:'c',symbol:'ADAUSDT',tf:'5m',baseAsset:'ADA',quoteAsset:'USDT',time:6,side:'buy',price:'105',quantity:'8',fee:'0.84',feeAsset:'USDT',dca:0};
+ await b.apply(cmd('fill','fill',1,{id:'c',execution:e}));
+ const p=await c.previewCapital({capital:'1600',now:10});
+ assert.equal(p.ledgerRevision,1);assert.ok(Number(p.after.held)>800);assert.ok(Number(p.after.deficit)>0);
+ assert.equal(p.afterCash.conservativeNewCash,'0');assert.ok(p.reasons.includes('RECONCILIATION_REQUIRED'));
+});

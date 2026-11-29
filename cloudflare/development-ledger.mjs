@@ -2,6 +2,7 @@
 import {isSyntheticToken,matchesToken,readBearer} from './synthetic-bearer.mjs';
 import {BudgetStore} from './budget-store.mjs';
 import {CashStore} from './cash-store.mjs';
+import {units} from './ledger-decimal.mjs';
 import {LedgerWriteConflict,LedgerWriteValidation,TradeLedgerStore,normalizeLedgerOperation} from './trade-store.mjs';
 
 const accountId=/^[A-Za-z0-9_-]{1,64}$/;
@@ -27,6 +28,7 @@ function accountDirectory(accounts){
 
 const writeKeys=new Set(['kind','opId','execution','expectedVersion','reason','expectedBudgetRevision']);
 const reviewKeys=new Set(['opId','cycleId','expectedBudgetRevision','expectedLedgerRevision','expectedCashRevision','ordersReviewed']);
+const previewKeys=new Set(['opId','capital']);
 const maxBodyBytes=8192;
 const revision=value=>Number.isSafeInteger(value)&&value>=0;
 
@@ -98,9 +100,10 @@ export default {
   const paged=url.pathname==='/ledger/executions';
   const budget=url.pathname==='/ledger/budget';
   const review=url.pathname==='/ledger/budget/review-correction';
-  if(env.DEV_LEDGER_MODE!=='synthetic'||(!ledger&&!paged&&!budget&&!review)||(!paged&&url.search))
+  const preview=url.pathname==='/ledger/budget/preview-capital';
+  if(env.DEV_LEDGER_MODE!=='synthetic'||(!ledger&&!paged&&!budget&&!review&&!preview)||(!paged&&url.search))
    return reply({status:'not-found'},404);
-  const allowed=ledger?['GET','POST']:review?['POST']:['GET'];
+  const allowed=ledger?['GET','POST']:(review||preview)?['POST']:['GET'];
   if(!allowed.includes(request.method))return reply({status:'method-not-allowed'},405,{Allow:allowed.join(', ')});
   const accounts=accountDirectory(env.DEV_LEDGER_ACCOUNTS);
   if(!accounts)return unavailable();
@@ -109,7 +112,7 @@ export default {
   const account=accounts[matches.indexOf(true)];
   if(!account)return reply({status:'unauthorized'},401,{'WWW-Authenticate':'Bearer'});
   if(request.method==='POST'&&account.canWrite!==true)return reply({status:'forbidden'},403);
-  if((budget||review)&&account.budgeted!==true)return reply({status:'not-found'},404);
+  if((budget||review||preview)&&account.budgeted!==true)return reply({status:'not-found'},404);
   try{
    const db=env[account.binding];
    const marker=await db.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
@@ -120,6 +123,12 @@ export default {
    }
    if(request.method==='POST'){
     const body=await readCommand(request),now=Date.now();
+    if(preview){
+     try{if(Object.keys(body).some(k=>!previewKeys.has(k))||typeof body.capital!=='string'||units(body.capital)<0n)throw Error('Invalid capital');}
+     catch{throw new LedgerWriteValidation('Invalid capital preview');}
+     const result=await new CashStore(db).previewCapital({capital:body.capital,now});
+     return reply({status:'available',accountId:account.id,...result});
+    }
     const command=review?correctionReview(body,account,now):manualCommand(body,account,now);
     if(account.budgeted===true){
      const {status,state}=await new BudgetStore(db).apply(command,{serverTimestamp:true});
@@ -142,7 +151,7 @@ export default {
    const {revision,executions,cycles}=await store.snapshot();
    return reply({status:'available',accountId:account.id,revision,executions,cycles});
   }catch(error){
-   if(error instanceof LedgerWriteValidation)return reply({status:review?'invalid-review':'invalid-execution'},400);
+   if(error instanceof LedgerWriteValidation)return reply({status:preview?'invalid-preview':review?'invalid-review':'invalid-execution'},400);
    if(error instanceof LedgerWriteConflict)return reply({status:'conflict'},409);
    return unavailable();
   }

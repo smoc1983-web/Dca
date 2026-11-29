@@ -45,6 +45,12 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const settings=await status();
  assert.equal(settings.budgetRevision,0);
  assert.equal(settings.reconciliation.reconciled,true);
+ const capitalPreview=await call('/ledger/budget/preview-capital',200,{opId:'preview-only',capital:'1600'});
+ assert.equal(capitalPreview.accountId,accountId);assert.equal(capitalPreview.tradeAuthorized,false);
+ assert.equal(capitalPreview.nextPlan.orders[0].nominal,'50');assert.equal(capitalPreview.unchangedFreeCash,'800');
+ assert.ok(capitalPreview.reasons.includes('INSUFFICIENT_ACTUAL_RESERVE'));
+ assert.deepEqual(await status(),settings);
+ await call('/ledger/budget/preview-capital',400,{opId:'bad-preview',capital:'1600',freeCash:'1600'});
  const reservation=await budget.apply(command('reserve','reserve',settings.budgetRevision,
   {id:cycleId,symbol,tickSize:'0.01',exitFeeRate:'0.001'}));
  assert.equal(reservation.summary.held,'520.05078125');

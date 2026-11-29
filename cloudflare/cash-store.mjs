@@ -4,6 +4,8 @@ import {decimalString,units,add} from './ledger-decimal.mjs';
 import {TradeLedgerStore} from './trade-store.mjs';
 import {BudgetStore,summarizeBudget} from './budget-store.mjs';
 import {readCashAudit} from './cash-audit-read.mjs';
+import {changeBudget,previewCapitalChange} from './portfolio-budget.mjs';
+import {LedgerWriteConflict} from './trade-store.mjs';
 const txt=decimalString;
 function budgetReconciliationFlags(budget){
   const flags=[...(budget?.flags??['BUDGET_NOT_INITIALIZED'])];
@@ -92,6 +94,37 @@ export class CashStore{
     if(!cash.opening)throw Error('Cash opening missing');
     return {...projectCashAudit({cash,ledger,budget:summary,now,maxAgeMs}),
       cashRevision:cash.revision,ledgerRevision:ledger.revision,budgetRevision:budget.seq};
+  }
+  // Snapshot all three journals before projecting a change. No state or cash mutation.
+  async previewCapital({capital,now=Date.now()}){
+    const {cash,ledger,budget,summary}=await this.reconciliationSnapshot();
+    if(!budget.state)throw new LedgerWriteConflict('Budget not initialized');
+    const s=budget.state,at=timestamp(now,'now'),fills=ledger.executions.map(x=>x.execution);
+    const plan=previewCapitalChange(s,{capital,expectedRevision:s.revision});
+    const proposed=changeBudget(s,{capital},s.revision);
+    const after=summarizeBudget(proposed,fills);
+    const summarize=x=>({active:x.active,held:x.held,available:x.available,deficit:x.deficit,flags:x.flags});
+    const missing=[];
+    if(!cash.opening)missing.push('NO_CASH_OPENING');
+    else if(historyOutsideCashInterval(cash,fills,at))missing.push('HISTORY_OUTSIDE_CASH_INTERVAL');
+    if(s.cashGuardMaxAgeMs===undefined)missing.push('CASH_RECONCILIATION_POLICY_MISSING');
+    const evaluate=x=>{
+      const flags=missing.length?[...budgetReconciliationFlags(x),...missing]:null;
+      if(flags)return {reconciled:false,flags:[...new Set(flags)],conservativeNewCash:'0'};
+      const report=projectCashAudit({cash,ledger,budget:x,now:at,maxAgeMs:s.cashGuardMaxAgeMs});
+      return {reconciled:report.reconciled,flags:report.flags,conservativeNewCash:report.conservativeNewCash};
+    };
+    const beforeCash=evaluate(summary),afterCash=evaluate(after),reasons=[];
+    if(after.active>=s.settings.maxCycles)reasons.push('MAX_ACTIVE_CYCLES');
+    if(after.flags.length||units(after.deficit)>0n)reasons.push('RECONCILIATION_REQUIRED');
+    if(!plan.nextPlan)reasons.push('NO_CYCLE_BUDGET');
+    else if(!plan.nextPlan.valid)reasons.push('INVALID_LADDER');
+    else if(units(plan.nextPlan.total)>units(after.available))reasons.push('INSUFFICIENT_ACTUAL_RESERVE');
+    if(!afterCash.reconciled)reasons.push('CASH_RECONCILIATION_REQUIRED');
+    else if(plan.nextPlan?.valid&&units(plan.nextPlan.total)>units(afterCash.conservativeNewCash))reasons.push('INSUFFICIENT_RECONCILED_CASH');
+    return {planningOnly:true,tradeAuthorized:false,budgetRevision:s.revision,ledgerRevision:ledger.revision,cashRevision:cash.revision,
+      previousCapital:plan.previousCapital,proposedCapital:plan.proposedCapital,unchangedFreeCash:plan.unchangedFreeCash,
+      existingPlansUnchanged:true,before:summarize(summary),after:summarize(after),beforeCash,afterCash,nextPlan:plan.nextPlan,reasons};
   }
   async reconciliationStatus({now}={}){
     const {cash,ledger,budget,summary}=await this.reconciliationSnapshot();
