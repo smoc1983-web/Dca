@@ -28,6 +28,28 @@ export async function exerciseCache(db){
  const later={...primary,now:lateNow,start:lateNow-step,end:lateNow,rows:[{...rows[0],time:lateNow-step,closeTime:lateNow-1}]};
  assert.equal((await c.put(later)).inserted,1);
  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM dev_crosscheck_candles').first()).n,1);
+ // Native 45m is built from three 15m bars; a masked base discrepancy must still fail.
+ const s15=15*60000,s45=3*s15,closed=Math.floor(lateNow/s45)*s45;
+ const x={...common,symbol:'XRPUSDT',interval:'15m',start:closed-s45,end:closed,now:closed+60000};
+ const xr=[{open:100,high:110,low:90,close:101},{open:101,high:105,low:95,close:102},{open:102,high:108,low:96,close:103}].map((r,i)=>({...r,time:x.start+i*s15,closeTime:x.start+(i+1)*s15-1}));
+ const xp={...x,source:'primary',rows:xr,evidence:'c'.repeat(64)},xc={...x,source:'candidate',rows:structuredClone(xr),evidence:'d'.repeat(64)};
+ const model={...x,interval:'45m'};
+ assert.equal((await c.put(xp)).inserted,3);
+ assert.equal((await c.compareModel(model)).status,'unverified');
+ assert.equal((await c.put(xc)).inserted,3);
+ const native=await c.compareModel(model);
+ assert.equal(native.status,'match');assert.equal(native.compared,1);assert.equal(native.baseInterval,'15m');assert.equal(native.observations.primary.publicationLagMs,60000);assert.equal(native.liveFreshnessVerified,false);
+ assert.equal((await c.compareModel({...model,now:closed+s45})).status,'stale');
+ await assert.rejects(c.compareModel({...model,start:model.start+s15}),/timeframe/);
+ await db.prepare("DELETE FROM dev_crosscheck_candles WHERE symbol='XRPUSDT' AND source='candidate'").run();
+ xc.rows[1].high=106;
+ assert.equal((await c.put(xc)).inserted,3);
+ const masked=await c.compareModel(model);
+ assert.equal(masked.status,'mismatch');assert.equal(masked.baseMismatches,1);assert.equal(masked.modelMismatches,0);
+ await db.prepare("DELETE FROM dev_crosscheck_candles WHERE symbol='XRPUSDT' AND source='candidate'").run();
+ xc.rows[0].high=111;
+ assert.equal((await c.put(xc)).inserted,3);
+ const nativeDiff=await c.compareModel(model);assert.equal(nativeDiff.modelMismatches,1);
  await db.prepare('DROP TABLE dev_crosscheck_candles').run();
  assert.equal((await c.compare(common)).reason,'storage-unavailable');
 }
