@@ -24,12 +24,23 @@ export async function exerciseQuota(db){
    INSERT INTO dev_crosscheck_attempts(id,symbol,kind,reserved_at,outcome,settled_at)
    SELECT ?||i,'ADAUSDT',?,?+i*1000,'failed',?+i*1000 FROM nums`).bind(n,kind,kind,start,start).run();
  }
- await seed('extra',QUOTA_CAPS.extra,now-day+minute);
+ await seed('extra',QUOTA_CAPS.extra,now-day+3*minute);
  assert.equal((await claim(extra('cap'))).status,'not-reserved');
  assert.equal((await claim(scheduled)).status,'reserved');
  await clear();
- await seed('scheduled',QUOTA_CAPS.scheduled,now-day+minute);
- await seed('extra',QUOTA_CAPS.extra,now-day+minute);
+ // At exactly 24h the oldest attempt expires; one millisecond earlier it still counts.
+ await seed('extra',QUOTA_CAPS.extra,now-day);
+ assert.equal((await claim(extra('one-ms-before',now-1))).status,'not-reserved');
+ assert.equal((await claim(extra('exact-boundary',now))).status,'reserved');
+ assert.equal((await claim(extra('cap-again',now))).status,'not-reserved');
+ await clear();
+ // Scheduled cap independently of the overall and extra caps.
+ await seed('scheduled',QUOTA_CAPS.scheduled,now-day+3*minute);
+ assert.equal((await claim(scheduled)).status,'not-reserved');
+ assert.equal((await claim(extra('remaining-extra',scheduled.now))).status,'reserved');
+ await clear();
+ await seed('scheduled',QUOTA_CAPS.scheduled,now-day+3*minute);
+ await seed('extra',QUOTA_CAPS.extra,now-day+3*minute);
  assert.equal((await claim(scheduled)).status,'not-reserved');
  assert.equal((await claim(extra('full'))).status,'not-reserved');
  assert.equal((await claim(extra('new-day',now+day))).status,'reserved');
