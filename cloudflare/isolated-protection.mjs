@@ -41,3 +41,43 @@ export function isolatedProtectionDiagnostic({synthetic,state,risk,policy,now}={
   return {status,reasons:breached?['current-maintenance-breach-no-rescue-assumed']:[],cycleId:p.cycleId,revision:state.revision,quantity:p.quantity,averageEntry:p.averageEntry,tpPrice:p.tpPrice,dcaStep:p.lastDca,currentHeadroom:txt(c),stressHeadroom:txt(s),targetHeadroom:txt(buffer),requiredTopup:txt(rounded),availableProtectionReserve:txt(available),maxPermittedHypothetical:txt(limit),shortfall:txt(max(0n,rounded-limit)),feasibleTopup:!breached&&rounded>0n&&rounded<=limit?txt(rounded):null,liquidationPrice:null,recommendationAllowed:false};
  }catch{return blocked('invalid-risk-input');}
 }
+
+// Account-wide synthetic stress view. Individual feasible amounts must not double-count
+// the shared free protection reserve. No allocation, reservation or order is performed.
+export function isolatedProtectionPortfolio({synthetic,state,risks,policy,now}={}){
+ const blocked=reason=>({status:'blocked',reasons:[reason],requiredTotal:null,shortfall:null,
+  jointBufferFeasible:false,liquidationPrice:null,recommendationAllowed:false});
+ if(synthetic!==true||state?.synthetic!==true||state.mode!=='isolated'||policy?.synthetic!==true)
+  return blocked('synthetic-isolated-only');
+ try{
+  if(!Array.isArray(state.positions)||!state.positions.length||state.positions.length>19||
+     !Array.isArray(risks)||risks.length!==state.positions.length||
+     new Set(state.positions.map(p=>p.cycleId)).size!==state.positions.length||
+     new Set(risks.map(r=>r.cycleId)).size!==risks.length||
+     state.positions.some(p=>!risks.some(r=>r.cycleId===p.cycleId)))
+   return blocked('complete-unique-cycle-risk-required');
+  // All risk observations refer to one scenario time; do not combine asynchronous marks.
+  if(new Set(risks.map(r=>r.observedAt)).size!==1)return blocked('mixed-risk-observation-times');
+  const rows=state.positions.map(p=>{
+   const risk=risks.find(r=>r.cycleId===p.cycleId);
+   return {cycleId:p.cycleId,...isolatedProtectionDiagnostic({synthetic,state,risk,
+    policy:{...policy,maxAdditionalCollateral:risk.maxAdditionalCollateral},now})};
+  });
+  if(rows.some(r=>r.status==='blocked'))return blocked('cycle-risk-unverified');
+  const total=rows.reduce((n,r)=>add(n,units(r.requiredTopup)),0n);
+  const available=units(collateralSummary(state).availableForTopup);
+  const shortfall=max(0n,sub(total,available));
+  const breach=rows.some(r=>r.status==='current-model-breach');
+  const perCycleLimit=rows.some(r=>units(r.requiredTopup)>units(r.maxPermittedHypothetical));
+  const reasons=[];
+  if(breach)reasons.push('current-maintenance-breach-no-rescue-assumed');
+  if(perCycleLimit)reasons.push('individual-limit-exceeded');
+  if(shortfall>0n)reasons.push('shared-protection-reserve-insufficient');
+  return {status:breach?'current-model-breach':reasons.length?'insufficient-protection-reserve':total===0n?'buffer-met':'hypothetical-joint-buffer-feasible',
+   reasons,revision:state.revision,observedAt:risks[0].observedAt,requiredTotal:txt(total),
+   availableProtectionReserve:txt(available),shortfall:txt(shortfall),jointBufferFeasible:reasons.length===0,
+   cycles:rows.map(r=>({cycleId:r.cycleId,status:r.status,requiredTopup:r.requiredTopup,currentHeadroom:r.currentHeadroom,
+    stressHeadroom:r.stressHeadroom,maxPermittedHypothetical:r.maxPermittedHypothetical})),
+   liquidationPrice:null,recommendationAllowed:false};
+ }catch{return blocked('invalid-portfolio-risk-input');}
+}
