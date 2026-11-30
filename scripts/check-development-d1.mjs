@@ -17,9 +17,10 @@ try {
  }
  const s=new IsolatedPreflightStore(db);
  const scope={mode:'isolated',venue:'test',accountId:'a',synthetic:true};
- const snapshot={...scope,observedAt:10,freeCollateral:'100',dcaReserve:'60',protectionCap:'30',positions:[]};
+ const snapshot={...scope,reconciliationMaxAgeMs:10,observedAt:10,freeCollateral:'100',dcaReserve:'60',protectionCap:'30',positions:[]};
  await s.futures.bindAccount(scope);
  await s.collateral.initialize(snapshot);
+ await assert.rejects(s.collateral.write({...scope,manual:true,expectedRevision:0,opId:'before-obs',time:11,kind:'request',requestId:'r',cycleId:'missing',amount:'1'}),/reconciliation required/);
  await s.collateral.write({...scope,manual:true,expectedRevision:0,opId:'obs',time:20,kind:'reconcile',
   maxAgeMs:10,observation:{...snapshot,confirmed:true,complete:true,observedAt:20}});
  const request={decisionId:'d',synthetic:true,account:scope,expected:{futuresRevision:0,collateralRevision:1},

@@ -57,3 +57,29 @@ test('persistent replay preserves blocked observation and cannot bypass via requ
  const a=new IsolatedCollateralStore(port);await a.initialize(initial);await a.write(event(0,{observation:observation({freeCollateral:'99'})}));
  const b=new IsolatedCollateralStore(port);assert.equal((await b.snapshot('test','a')).state.reconciliation.status,'blocked');await assert.rejects(b.write(request(1)),/reconciliation required/);
 });
+
+
+test('strict account requires first matched observation and immutable maximum age',()=>{
+ const strict={...initial,reconciliationMaxAgeMs:10},s=createCollateralAccount(strict);
+ assert.equal(s.reconciliationMaxAgeMs,10);
+ assert.throws(()=>apply(s,request(0)),/reconciliation required/);
+ assert.throws(()=>apply(s,event(0,{maxAgeMs:11})),/exceeds account policy/);
+ for(const value of [null,0,-1,1.5,3600001,'10'])assert.throws(()=>createCollateralAccount({...strict,reconciliationMaxAgeMs:value}),/Invalid strict/);
+ const blocked=apply(s,event(0,{observation:observation({freeCollateral:'99'})}));
+ assert.throws(()=>apply(blocked,request(1)),/reconciliation required/);
+ const matched=apply(s,event(0));
+ assert.throws(()=>apply(matched,request(1,{time:31})),/reconciliation required/);
+ assert.equal(apply(matched,request(1)).requests[0].amount,'10');
+});
+test('strict initial policy persists across replay and cannot be removed by reinitialization',async t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec(readFileSync(new URL('../cloudflare/isolated-collateral-schema.sql',import.meta.url),'utf8'));
+ const port={prepare(sql){let args=[];return {bind(...v){args=v;return this;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};}};}};
+ const a=new IsolatedCollateralStore(port);await a.initialize({...initial,reconciliationMaxAgeMs:10});
+ const b=new IsolatedCollateralStore(port);await assert.rejects(b.write(request(0)),/reconciliation required/);
+ await assert.rejects(b.initialize(initial),/Conflicting initial/);
+ await b.write(event(0));await b.write(request(1));
+ const after=await a.snapshot('test','a');assert.equal(after.state.reconciliationMaxAgeMs,10);
+ assert.equal(after.summary.pendingTopups,'10');assert.equal(after.state.positions[0].quantity,'1');
+ assert.equal(after.state.positions[0].averageEntry,'100');assert.equal(after.state.positions[0].tpPrice,'103');
+});

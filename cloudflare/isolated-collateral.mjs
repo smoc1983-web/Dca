@@ -11,6 +11,9 @@ const live=o=>['pending','partial','uncertain'].includes(o.status);
 export function createCollateralAccount(raw){
  if(raw?.synthetic!==true||raw.mode!=='isolated')throw Error('Synthetic isolated account required');
  const venue=id(raw.venue,'venue'),accountId=id(raw.accountId,'account'),at=timestamp(raw.observedAt);
+ const strictAge=raw.reconciliationMaxAgeMs;
+ if(strictAge!==undefined&&(!Number.isSafeInteger(strictAge)||strictAge<1||strictAge>3600000))
+  throw Error('Invalid strict reconciliation age');
  const free=amt(raw.freeCollateral,'free collateral'),dca=amt(raw.dcaReserve,'DCA reserve'),cap=amt(raw.protectionCap,'protection cap');
  if(dca>free)throw Error('Existing DCA reserve deficit');
  if(!Array.isArray(raw.positions)||raw.positions.length>19)throw Error('Explicit position list required');
@@ -19,7 +22,7 @@ export function createCollateralAccount(raw){
   return {cycleId:id(p.cycleId,'cycle'),symbol:p.symbol,leverage:p.leverage,lastDca:p.lastDca,quantity:txt(amt(p.quantity,'quantity',true)),averageEntry:txt(amt(p.averageEntry,'average',true)),tpPrice:txt(amt(p.tpPrice,'TP',true)),collateral:txt(amt(p.collateral,'collateral',true))};
  });
  if(new Set(positions.map(p=>p.cycleId)).size!==positions.length||new Set(positions.map(p=>p.symbol)).size!==positions.length)throw Error('Duplicate isolated position');
- return {synthetic:true,mode:'isolated',venue,accountId,revision:0,observedAt:at,lastTime:at,freeCollateral:txt(free),dcaReserve:txt(dca),protectionCap:txt(cap),confirmedAdded:'0',positions,requests:[],audit:[]};
+ return {synthetic:true,mode:'isolated',venue,accountId,revision:0,observedAt:at,lastTime:at,freeCollateral:txt(free),dcaReserve:txt(dca),protectionCap:txt(cap),...(strictAge===undefined?{}:{reconciliationMaxAgeMs:strictAge}),confirmedAdded:'0',positions,requests:[],audit:[]};
 }
 export function collateralSummary(s){
  const pending=s.requests.filter(live).reduce((a,o)=>add(a,sub(units(o.amount),units(o.confirmed))),0n);
@@ -50,6 +53,8 @@ export function recordCollateralOperation(state,raw){
  if(e.time<state.lastTime)throw Error('Out-of-order collateral event');
  const s=structuredClone(state);
  if(e.kind==='reconcile'){
+  if(s.reconciliationMaxAgeMs!==undefined&&e.maxAgeMs>s.reconciliationMaxAgeMs)
+   throw Error('Observation age exceeds account policy');
   const reconciliation=reconcileCollateral(s,e.observation,e.time,e.maxAgeMs);
   s.audit.push(e);s.revision++;s.lastTime=e.time;
   s.reconciliation={...reconciliation,revision:s.revision};
@@ -57,9 +62,9 @@ export function recordCollateralOperation(state,raw){
  }
  // Historical synthetic requests replay unchanged until a reconciliation is recorded.
  // Once activated, a fresh matching observation at the current revision is required.
- if(e.kind==='request'&&s.reconciliation){
+ if(e.kind==='request'&&(s.reconciliation||s.reconciliationMaxAgeMs!==undefined)){
   const r=s.reconciliation;
-  if(r.status!=='matched'||r.revision!==s.revision||e.time-r.observedAt>r.maxAgeMs)throw Error('Collateral reconciliation required');
+  if(!r||r.status!=='matched'||r.revision!==s.revision||e.time-r.observedAt>r.maxAgeMs)throw Error('Collateral reconciliation required');
  }
  const p=s.positions.find(x=>x.cycleId===e.cycleId);
  if(!p)throw Error('Unknown open cycle');
