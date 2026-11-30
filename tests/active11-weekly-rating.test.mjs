@@ -36,3 +36,12 @@ test('active11 rejects excluded, missing, duplicate and mixed-window observation
  f[0].provenance.archives.pop();assert.throws(()=>combineActive11(f,window,now),/provenance/);
  assert.throws(()=>combineActive11(fixture(),{...window,start:window.start+86400000},now),/window/);
 });
+
+
+test('archived active11 rating matches recorded exact midrank reference',()=>{
+ const {report}=firstArchivedActive11();
+ assert.deepEqual(report.rows.map(r=>[r.symbol,r.rank,r.score,r.minCycles]),[["ATOMUSDT",1,80.625,49],["DOTUSDT",2,64.375,32],["BTCUSDT",3,61.875,22],["ZECUSDT",4,60,121],["LDOUSDT",5,49.375,40],["UNIUSDT",6,38.75,39],["XRPUSDT",7,36.875,25],["DOGEUSDT",8,33.75,28],["LINKUSDT",9,24.375,33],["ADAUSDT",null,null,14],["TRXUSDT",null,null,17]]);
+ assert.equal(report.rows.filter(r=>r.values.netReturn>0).length,7);
+ assert.equal(report.rows.filter(r=>r.values.netReturn<0).length,4);
+ assert.ok(report.rows.every(r=>r.costs.find(c=>c.bps===2).open));
+});
