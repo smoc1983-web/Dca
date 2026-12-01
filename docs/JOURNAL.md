@@ -559,3 +559,6 @@
 
 ## 2026-12-01 — DCA-20261201-10 — Synthetic browser session boundary
 - ca85d7d offline CI 46647392338 job 142642157557 и D1 46647392600 job 142642158521 completed/success. Добавлен отдельный mock gateway session Worker, short-lived HMAC cookie Secure/HttpOnly/SameSite Strict, account/owner/origin binding, distinct signing and gateway credentials, no token in HTML. 4 offline tests, 404 expected; Workerd HTTP+D1 acceptance, no journal writes or outbound. CI pending. Actual owner identity/MFA, logout/revocation, rate limit, pagination, mobile visual checks and live quotes remain open. No production/deployment. Далее CI then mobile visual verification and read-only pagination/health.
+
+## 2026-12-01 — DCA-20261201-11 — Browser session empty POST compatibility
+- 489b0de offline CI 46648898146 job 142647413333 completed/success; D1 46648898010 job 142647412797 failed at scripts/check-development-dashboard.mjs:33 (400 !== 303); earlier Telegram and D1 steps passed, later skipped. Likely cause: Workerd empty POST may have non-null stream; replace strict null with bounded empty-stream check, reject any byte and preserve auth/Origin. New regression test + HTTP nonempty rejection. Expected 405 offline tests; CI pending. No production changes. Do not advance to next feature until D1 succeeds.

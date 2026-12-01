@@ -32,3 +32,14 @@ test('browser handler rejects wrong route, method, origin, no session and untrus
   const r=await worker.fetch(request,env);assert.equal(r.status,code);assert.equal(r.headers.get('Cache-Control'),'no-store');assert.ok(!(await r.text()).includes(c.gatewayToken));
  }
 });
+
+test('gateway accepts a zero-length stream but refuses any payload',async()=>{
+ const env={DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:c,DEV_BROWSER_DB:{prepare:()=>({first:async()=>({account_id:'a'})})}};
+ const post=body=>new Request(c.origin+'/synthetic/browser/session',{method:'POST',headers:{Authorization:'Bearer '+c.gatewayToken},body});
+ for(const body of [undefined,'',new Uint8Array(0)]){
+  const r=await worker.fetch(post(body),env);assert.equal(r.status,303);assert.match(r.headers.get('Set-Cookie'),/HttpOnly/);
+ }
+ for(const body of [' ', '{}',new Uint8Array([0])]){
+  const r=await worker.fetch(post(body),env);assert.equal(r.status,400);assert.equal(r.headers.get('Set-Cookie'),null);
+ }
+});

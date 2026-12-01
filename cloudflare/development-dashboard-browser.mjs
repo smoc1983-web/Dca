@@ -5,6 +5,20 @@ import {readDashboard} from './dashboard-read.mjs';
 import {renderDashboardPage} from './dashboard-page.mjs';
 const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
 const response=(status,code,extra={})=>Response.json({status},{status:code,headers:{...common,...extra}});
+// Workerd can represent an empty POST as a non-null empty stream.
+async function emptyBody(request){
+ if(request.body===null)return true;
+ const reader=request.body.getReader();
+ try{
+  // Fail closed on any bytes, or on an abnormal sequence of empty chunks.
+  for(let i=0;i<8;i++){
+   const {done,value}=await reader.read();
+   if(done)return true;
+   if(value?.byteLength!==0){await reader.cancel();return false;}
+  }
+  await reader.cancel();return false;
+ }finally{reader.releaseLock();}
+}
 export default {
  async fetch(request,env){
   const u=new URL(request.url),path=u.pathname;
@@ -19,7 +33,7 @@ export default {
     // Only trusted synthetic gateway can mint a session. No request account selection.
     const token=readBearer(request);
     if(!token||!await matchesToken(token,c.gatewayToken))return response('unauthorized',401);
-    if(request.body!==null||request.headers.has('Origin'))return response('invalid-request',400);
+    if(request.headers.has('Origin')||!await emptyBody(request))return response('invalid-request',400);
     const marker=await env.DEV_BROWSER_DB.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
     if(marker?.account_id!==c.accountId)return response('unavailable',503);
     const cookie=sessionCookie(await issueSession(c,now),c.ttlSeconds);

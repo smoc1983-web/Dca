@@ -29,6 +29,8 @@ try{
  const before=await b.snapshot(),cashBefore=await c.load();
  const page=origin+'/synthetic/browser/page',session=origin+'/synthetic/browser/session';
  assert.equal((await mf.dispatchFetch(page)).status,401);
+ const rejected=await mf.dispatchFetch(session,{method:'POST',body:'{}',redirect:'manual',headers:{Authorization:'Bearer '+gatewayToken}});
+ assert.equal(rejected.status,400);assert.equal(rejected.headers.get('Set-Cookie'),null);
  const issued=await mf.dispatchFetch(session,{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+gatewayToken}});
  assert.equal(issued.status,303);assert.equal(issued.headers.get('Location'),'/synthetic/browser/page');
  const cookie=issued.headers.get('Set-Cookie');assert.match(cookie,/Secure; HttpOnly; SameSite=Strict/);
