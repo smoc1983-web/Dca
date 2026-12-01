@@ -5,6 +5,7 @@ on:
     paths:
       - 'cloudflare/**'
       - 'scripts/check-development-d1.mjs'
+      - 'scripts/check-development-telegram.mjs'
       - 'scripts/check-development-crosscheck-quota.mjs'
       - 'tests/fixtures/crosscheck-quota-cases.mjs'
       - 'scripts/check-development-crosscheck-cache.mjs'
@@ -39,6 +40,7 @@ jobs:
           node-version: '22'
       - run: npm install --prefix "$RUNNER_TEMP/dca-miniflare" --no-audit --no-fund --save-exact miniflare@4.20260730.0
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-d1.mjs
+      - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-telegram.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-worker.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-diagnostics.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-monitoring-stand.mjs
