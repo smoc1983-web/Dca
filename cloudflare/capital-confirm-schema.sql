@@ -9,3 +9,5 @@ CREATE TABLE IF NOT EXISTS dev_capital_confirmation (
  payload TEXT NOT NULL CHECK(json_valid(payload)),
  PRIMARY KEY(account_id,scope)
 );
+
+CREATE INDEX IF NOT EXISTS dev_capital_confirmation_expiry ON dev_capital_confirmation(account_id,expires_at);

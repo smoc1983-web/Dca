@@ -1,13 +1,26 @@
-// Synthetic browser write boundary. A revoked cookie never authorizes a later request.
+// Synthetic browser write boundary. A cookie must have a durable active registration.
 const hex=b=>Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');
 async function hash(label,value){return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(label+':'+value))));}
 export const sessionHash=value=>hash('dca-browser-session',value);
 export const csrfFor=value=>hash('dca-browser-csrf',value);
-export async function sessionRevoked(db,accountId,value){
- return !!await db.prepare('SELECT 1 AS revoked FROM dev_dashboard_revoked_session WHERE account_id=? AND session_hash=?').bind(accountId,await sessionHash(value)).first();
+const validTime=n=>Number.isSafeInteger(n)&&n>=0;
+const validId=s=>typeof s==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(s);
+export async function purgeExpiredSessions(db,accountId,now){
+ if(!validId(accountId)||!validTime(now))throw Error('Invalid cleanup scope');
+ const r=await db.prepare('DELETE FROM dev_dashboard_active_session WHERE rowid IN (SELECT rowid FROM dev_dashboard_active_session WHERE account_id=? AND expires_at<=? ORDER BY expires_at LIMIT 32)').bind(accountId,now).run();
+ return r.meta.changes;
 }
-export async function revokeSession(db,accountId,value,now){
- await db.prepare('INSERT OR IGNORE INTO dev_dashboard_revoked_session(account_id,session_hash,revoked_at) VALUES(?,?,?)').bind(accountId,await sessionHash(value),now).run();
+export async function registerSession(db,accountId,value,now,expiresAt){
+ if(!validId(accountId)||!validTime(now)||!validTime(expiresAt)||expiresAt<=now||expiresAt-now>900000)throw Error('Invalid session registration');
+ await purgeExpiredSessions(db,accountId,now);
+ const r=await db.prepare('INSERT INTO dev_dashboard_active_session(account_id,session_hash,issued_at,expires_at) VALUES(?,?,?,?)').bind(accountId,await sessionHash(value),now,expiresAt).run();
+ if(r.meta.changes!==1)throw Error('Session registration unavailable');
+}
+export async function sessionActive(db,accountId,value,now){
+ return !!await db.prepare('SELECT 1 AS active FROM dev_dashboard_active_session WHERE account_id=? AND session_hash=? AND issued_at<=? AND expires_at>?').bind(accountId,await sessionHash(value),now,now).first();
+}
+export async function revokeSession(db,accountId,value){
+ await db.prepare('DELETE FROM dev_dashboard_active_session WHERE account_id=? AND session_hash=?').bind(accountId,await sessionHash(value)).run();
 }
 // HTML forms only; no query parameters, extra or duplicated fields, or oversized body.
 export async function browserForm(request,origin,expectedCsrf,fields){

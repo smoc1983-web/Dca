@@ -8,7 +8,9 @@ import {CashStore} from '../cloudflare/cash-store.mjs';
 import {TradeLedgerStore} from '../cloudflare/trade-store.mjs';
 import {SourceMetrics} from '../cloudflare/source-metrics.mjs';
 import {DeliveryAudit} from '../cloudflare/delivery-audit.mjs';
-import {COOKIE} from '../cloudflare/dashboard-session.mjs';
+import {COOKIE,issueSession} from '../cloudflare/dashboard-session.mjs';
+import {sessionHash} from '../cloudflare/dashboard-browser-security.mjs';
+import {CapitalConfirmation} from '../cloudflare/capital-confirm.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
@@ -129,5 +131,14 @@ try{
  assert.equal((await post(settingsUrl,credential,'csrf='+csrf+'&action=confirm&value='+code)).status,401);
  assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:credential2}})).status,200);
  assert.equal(outbound,0);
+ // A valid signed but never registered cookie is rejected. Logout removes only its registration.
+ const signed=await issueSession(config,Date.now());
+ assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:COOKIE+'='+signed}})).status,401);
+ const h=await sessionHash(credential.slice(COOKIE.length+1));
+ assert.equal(await db.prepare('SELECT 1 FROM dev_dashboard_active_session WHERE account_id=? AND session_hash=?').bind(accountId,h).first(),null);
+ const direct=new CapitalConfirmation(db,{synthetic:true,accountId,scope:'web-'+h.slice(0,48),sessionHash:h,ttlMs:10000});
+ await assert.rejects(direct.preview({capital:'1200',now:Date.now()}),/Confirmation unavailable/);
+ assert.deepEqual(await b.snapshot(),afterCapital);
+ assert.deepEqual(await c.load(),cashBeforeCapital);
  console.log('Dashboard browser: isolated signed session, protected HTML, zero journal writes and zero outbound');
 }finally{await mf.dispose();}
