@@ -573,3 +573,7 @@
 ## 2026-12-01 — DCA-20261201-14 — Browser execution history
 - e544e9b Chromium 46649961378 job 142651177272 and offline 46649961506 job 142651177968 completed/success. Five viewport layouts verified in Chromium, not physical Android.
 - Added authenticated account-scoped indexed browser history, default20/max50, strict pinned revision cursor, allowlisted exact amounts and stream labels, no private IDs or audit reasons; SSR cards and page links. 3 offline tests, 408 expected; Workerd scenario correction between pages and unchanged ledger after reads. CI pending. Next CI then health, rate limit and chart data contract; no production changes.
+
+## 2026-12-01 — DCA-20261201-15 — Browser health diagnostics
+- c9c57b2 offline 46650477364 job 142652985184, D1 46650477524 job 142652985406 and Chromium 46650477575 job 142652985689 completed/success. History verified.
+- Added authenticated synthetic health page with explicit policy and account markers on ledger+monitor, active11 health, source aggregates, separate delivery audit, missing/unavailable states, no raw IDs/errors. Three offline tests, 411 expected, Workerd scenario. CI pending. No production changes. Next CI then rate limit and chart data contract.

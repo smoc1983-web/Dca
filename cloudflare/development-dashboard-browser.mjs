@@ -2,7 +2,8 @@
 import {readBearer,matchesToken} from './synthetic-bearer.mjs';
 import {validateSessionConfig,issueSession,verifySession,readSessionCookie,sessionCookie} from './dashboard-session.mjs';
 import {readDashboard} from './dashboard-read.mjs';
-import {renderDashboardPage,renderHistoryPage} from './dashboard-page.mjs';
+import {readDashboardHealth} from './dashboard-health.mjs';
+import {renderDashboardPage,renderHistoryPage,renderHealthPage} from './dashboard-page.mjs';
 import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
 import {LedgerWriteValidation} from './trade-store.mjs';
 const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
@@ -25,7 +26,7 @@ export default {
  async fetch(request,env){
   const u=new URL(request.url),path=u.pathname;
   const history=path==='/synthetic/browser/history';
-  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history'].includes(path))return response('not-found',404);
+  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history','/synthetic/browser/health'].includes(path))return response('not-found',404);
   const issue=path.endsWith('/session');
   if(request.method!==(issue?'POST':'GET'))return response('method-not-allowed',405,{Allow:issue?'POST':'GET'});
   try{
@@ -43,6 +44,10 @@ export default {
     return new Response(null,{status:303,headers:{...common,'Set-Cookie':cookie,Location:'/synthetic/browser/page'}});
    }
    if(!await verifySession(c,readSessionCookie(request),now))return response('unauthorized',401);
+   if(path==='/synthetic/browser/health'){
+    const view=await readDashboardHealth(env.DEV_BROWSER_DB,env.DEV_BROWSER_MONITOR_DB,{synthetic:true,accountId:c.accountId,now,policy:c.healthPolicy});
+    return new Response(renderHealthPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
+   }
    if(history){
     try{
      const options=historyOptions(u.searchParams);

@@ -6,14 +6,16 @@ import {fileURLToPath} from 'node:url';
 import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
 import {TradeLedgerStore} from '../cloudflare/trade-store.mjs';
+import {SourceMetrics} from '../cloudflare/source-metrics.mjs';
+import {DeliveryAudit} from '../cloudflare/delivery-audit.mjs';
 import {COOKIE} from '../cloudflare/dashboard-session.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
-const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60};
+const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
 let outbound=0;
 const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-browser.mjs',compatibilityDate:'2026-07-30',
- bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard'},
+ bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
  outboundService:()=>{outbound++;return new Response(null,{status:500});}});
 try{
  const db=await mf.getD1Database('DEV_BROWSER_DB');
@@ -27,6 +29,16 @@ try{
  await b.apply(cmd('init','init',null,{cashGuardMaxAgeMs:3600000,settings:{policy:'equal-slots-v1',capital:'800',freeCash:'800',maxCycles:1,feeRate:'0.001'}}));
  await c.write(cmd('opening','opening',0,{time:now,cash:'800',noOpeningPositions:true}));
  await c.write(cmd('observe','obs',1,{time:now,free:'800',locked:'0',completeHistory:true}));
+ const monitor=await mf.getD1Database('DEV_BROWSER_MONITOR_DB');
+ for(const name of ['trade-ledger-schema','development-ledger-account-schema','schema','operational-telemetry-schema']){
+  const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').split(/(?=^CREATE )/m).filter(s=>s.startsWith('CREATE ')).map(s=>s.trim());
+  await monitor.batch(statements.map(s=>monitor.prepare(s)));
+ }
+ await monitor.prepare('INSERT INTO dev_ledger_account VALUES(1,?)').bind(accountId).run();
+ await monitor.batch([monitor.prepare("INSERT INTO control VALUES(1,'live','test')"),monitor.prepare('INSERT INTO runs VALUES(?,?,?,?)').bind(Math.floor(now/60000),11,2,now)]);
+ await new SourceMetrics(monitor).record({synthetic:true,id:'private-sample',source:'binance-vision',operation:'klines',startedAt:now-1,endedAt:now,httpStatus:429});
+ const delivery=new DeliveryAudit(monitor);
+ await delivery.record({synthetic:true,signalId:'private-signal',eventId:'private-enqueue',expectedRevision:0,kind:'enqueue',at:now});
  const before=await b.snapshot(),cashBefore=await c.load();
  const page=origin+'/synthetic/browser/page',session=origin+'/synthetic/browser/session';
  assert.equal((await mf.dispatchFetch(page)).status,401);
@@ -43,6 +55,13 @@ try{
  assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:credential+'; '+credential}})).status,401);
  assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:COOKIE+'=invalid'}})).status,401);
  assert.deepEqual(await b.snapshot(),before);assert.deepEqual(await c.load(),cashBefore);assert.equal(outbound,0);
+ const healthUrl=origin+'/synthetic/browser/health';
+ assert.equal((await mf.dispatchFetch(healthUrl)).status,401);
+ const healthRes=await mf.dispatchFetch(healthUrl,{headers:{Cookie:credential}});
+ assert.equal(healthRes.status,200);const healthHtml=await healthRes.text();
+ assert.match(healthHtml,/Требуется внимание/);assert.match(healthHtml,/binance-vision/);assert.match(healthHtml,/Отсутствуют модели/);
+ assert.doesNotMatch(healthHtml,/private-sample|private-signal|private-enqueue/);
+ assert.equal((await monitor.prepare('SELECT COUNT(*) n FROM dev_delivery_audit').first()).n,1);
  const history=origin+'/synthetic/browser/history',headers={Cookie:credential};
  assert.equal((await mf.dispatchFetch(history)).status,401);
  assert.equal((await mf.dispatchFetch(history+'?account=b',{headers})).status,400);
