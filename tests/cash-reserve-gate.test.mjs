@@ -147,3 +147,36 @@ test('Telegram settings allowlisted, scope mismatch and unknown commands fail cl
  await assert.rejects(read({command:'buy',now:10}),/Unsupported/);
  assert.throws(()=>createTelegramLedgerReader(port(db),{synthetic:false,accountId:'a'}),/synthetic/);
 });
+
+test('Telegram positions show manual execution and distinguish model and reserve-only cycles',async t=>{
+ const {db,b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const read=telegramReader(db);
+ assert.match((await read({command:'positions',now:10})).text,/Резервы без исполнения: 1/);
+ const e={source:'manual',confirmed:true,id:'b',cycleId:'c',symbol:'ADAUSDT',tf:'5m',baseAsset:'ADA',quoteAsset:'USDT',time:6,side:'buy',price:'100',quantity:'0.2',fee:'0.02',feeAsset:'USDT',dca:0};
+ await b.apply(cmd('fill','fill',1,{id:'c',execution:e}));
+ await b.apply(cmd('complete','done',2,{id:'c',step:0}));
+ const before=await b.snapshot();
+ const pos=(await read({command:'positions',now:10})).text;
+ assert.match(pos,/Ручная: ADAUSDT/);assert.match(pos,/Количество: 0\.2/);assert.match(pos,/Расчётный DCA1: 95 USDT/);
+ assert.match(pos,/Расчётный TP \(не ордер\):/);assert.match(pos,/нереализованный PnL недоступны/);
+ assert.deepEqual(await b.snapshot(),before);
+});
+test('Telegram stats separate source streams and include partial realized PnL and fees',async t=>{
+ const {db,b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const e={source:'manual',confirmed:true,id:'b',cycleId:'c',symbol:'ADAUSDT',tf:'5m',baseAsset:'ADA',quoteAsset:'USDT',time:6,side:'buy',price:'100',quantity:'0.2',fee:'0.02',feeAsset:'USDT',dca:0};
+ await b.apply(cmd('fill','fill',1,{id:'c',execution:e}));
+ await b.apply(cmd('fill','sell',2,{id:'c',execution:{...e,id:'s',time:7,side:'sell',price:'110',quantity:'0.1',fee:'0.011',dca:null}}));
+ await b.ledger.write(cmd('fill','model-buy',0,{execution:{...e,source:'model',id:'mb',cycleId:'m'}}));
+ const read=telegramReader(db),s=(await read({command:'stats',now:10})).text;
+ assert.match(s,/Ручные подтверждённые исполнения:/);assert.match(s,/Реализованный PnL \(включая частичные продажи\): 0\.979 USDT/);
+ assert.match(s,/Комиссии в эквиваленте USDT: 0\.031 USDT/);
+ assert.match(s,/Модельные исполнения \(не реальные сделки\):\nЦиклов закрыто: 0 \| Открыто: 1/);
+ assert.match((await read({command:'positions',now:10})).text,/Модельная: ADAUSDT/);
+ await assert.rejects(read({command:'stats',now:5}),/Execution time/);
+});
+test('Telegram empty journal does not imply live account is empty',async t=>{
+ const {db}=await fixture(t),read=telegramReader(db);
+ assert.match((await read({command:'positions',now:10})).text,/В журнале нет открытых позиций/);
+ const s=(await read({command:'stats',now:10})).text;
+ assert.equal((s.match(/Нет исполнений в этом разделе/g)??[]).length,2);
+});

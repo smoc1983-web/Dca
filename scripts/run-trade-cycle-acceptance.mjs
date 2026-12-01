@@ -78,6 +78,7 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(dcaDone.summary.cycles[0].quantity,'0.4');
  assert.equal(dcaDone.summary.cycles[0].cost,'39.039');
  assert.equal(dcaDone.summary.cycles[0].nextDca.price,'89.3');
+ assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/Расчётный DCA2: 89\.3 USDT/);
 
  await record(execution('sell-a',4,'sell','110','0.1','0.011',null));
  const partial=await budget.snapshot();
@@ -105,6 +106,8 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const report=await cashReport(cash);
  assert.equal(report.expectedQuoteCash,'804.917');
  assert.equal(report.realizedTradingPnl,'4.917');
+ assert.match((await telegramRead({command:'stats',now:Date.now()})).text,/Реализованный PnL \(включая частичные продажи\): 4\.917 USDT/);
+ assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/В журнале нет открытых позиций/);
  assert.equal(report.remainingPositionCost,'0');
  assert.equal(report.remainingReserve,'0');
  assert.equal(report.reconciled,true);

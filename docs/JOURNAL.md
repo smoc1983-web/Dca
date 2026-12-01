@@ -540,3 +540,6 @@
 
 ## 2026-12-01 — DCA-20261201-04 — Telegram balance/settings read adapter
 - eb4e5c6 offline CI 46570494090 job 142380140430 и D1 46570494036 job 142380139864 completed/success. Добавлен account-bound synthetic ledger reader для balance/settings, проверка marker, согласованный snapshot трёх журналов, отдельно капитал/резерв/наблюдение, stale/unreconciled available=0, settings allowlist. 3 SQLite tests + synthetic D1 acceptance assertions. Expected 382 offline tests; CI pending. No HTTP ingress, live exchange read, sender, production changes. Далее CI, positions/stats, then rating/health/status. Не развёртывать.
+
+## 2026-12-01 — DCA-20261201-05 — Telegram positions/stats read adapter
+- c9df95e offline CI 46572337309 job 142386264875 и D1 46572337250 job 142386264870 completed/success. Добавлены /positions и /stats в account-bound synthetic ledger reader: разделение manual/model, reserve-only counts, linked DCA/TP labels, stale/future execution guards, no live quotes, realized including partial sells, exact fees, bounded text. 3 SQLite tests + synthetic D1 assertions; expected 385 offline tests; CI pending. No live models, exchange, HTTP ingress, sender, production changes. Далее CI, rating/health/status, synthetic HTTP integration.
