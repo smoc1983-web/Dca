@@ -3,11 +3,11 @@
 Составлен 26.11.2026 по доступным исходникам, сохранённым отчётам и беседе. Это техническая история, не дословный архив общения. Старые запросы могли отменяться. Даты этапов отражают сохранённые материалы, а не независимый аудит каждого развёртывания.
 
 ## Актуальная карточка состояния (01.12.2026)
-- DCA800 smoc1983-web/Dca; main только документация; dev/dca800-foundation — разработка. Последний проверенный код 93255f20f215862837e04bb88f1813c5b94da559; HEAD проверять заново.
+- DCA800 smoc1983-web/Dca; main только документация; dev/dca800-foundation — разработка. Последний проверенный код eacd1783881ae48ee342a6858143a847fbceccf3 (421 offline + local D1); новый dev 4ef74ae872d3bbca0751ad3c7d7ce810556e7ada ожидает CI; HEAD проверять заново.
 - Исторический registry 19, профиль active11. По предыдущей карточке production 8f850549 уже переключён на 11 пар; cron/проверочная доставка были подтверждены, реальные рыночные сигналы после cutover не подтверждены. В рамках текущего аудита production не сверялся и не менялся. Реальная торговля вручную.
-- CI: 419/419 offline, D1 и Chromium success (46664424763 / 46664424590 / 46664424085). [Аудит шести блоков](SIX-BLOCK-AUDIT-2026-12-01.md).
-- DCA-20261129-01: блоки 1–4 имеют synthetic/historical results и внешние блокеры; 5–6 read-only проверены, /deposit с подтверждением и browser settings ещё открыты. Не считать план полностью завершённым.
-- Следующий шаг: /deposit synthetic preview/confirm с одноразовым challenge, тремя ревизиями, аудитом и без торговых действий; затем browser settings и повторная сверка. Автоматическое продолжение только согласованных локальных задач; при исчерпании остановить. «Ок» означает продолжить. Production, секреты, реальные ордера, платные услуги вне разрешения.
+- CI: 421/421 offline и D1 success (46666330324 / 46666330292); предыдущий Chromium success 46664424085. [Аудит шести блоков](SIX-BLOCK-AUDIT-2026-12-01.md).
+- DCA-20261129-01: блоки 1–4 имеют synthetic/historical results и внешние блокеры; 5–6 read-only проверены, /deposit synthetic подтверждён; browser settings и logout реализованы в dev, CI ожидается. Не считать план полностью завершённым.
+- Следующий шаг: проверить точный CI 4ef74ae, исправить ошибки, затем укрепить revocation/retention, проверить локальные остатки и провести повторный аудит. Автоматическое продолжение только согласованных локальных задач; при исчерпании остановить. «Ок» означает продолжить. Production, секреты, реальные ордера, платные услуги вне разрешения.
 - Регламент [AI-WORKFLOW.md](AI-WORKFLOW.md), план [ROADMAP.md](ROADMAP.md), правила [AGENTS.md](../AGENTS.md). Старая карточка сохранена в истории Git.
 
 ## Предыдущая карточка состояния (28.11.2026), историческая
@@ -732,3 +732,6 @@
 
 ## 2026-12-01 — DCA-20261201-19 — Synthetic /deposit confirmation
 - Dev eacd1783881ae48ee342a6858143a847fbceccf3: shared capital confirmation service and Telegram opt-in command implemented; random hashed one-time challenge, scope account/owner, TTL, atomic consume, existing BudgetStore three-revision CAS, preserve freeCash/positions/plans. 2 offline tests, 421 expected; Workerd owner/race/stale/expiry/quota checks. Diff 8 files. CI https://github.com/smoc1983-web/Dca/actions/runs/46666330324 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46666330292 in_progress/null. Test fixture only, no real Telegram or production. Next browser settings after acceptance. Challenge consumed before write; uncertain result requires fresh preview. No automatic retry.
+
+## 2026-12-01 — DCA-20261201-20 — Браузерные настройки капитала и выход
+- eacd178 offline 46666330324 job 142709146820 completed/success, из лога 421/421, D1 46666330292 job 142709147226 completed/success. Dev 4ef74ae872d3bbca0751ad3c7d7ce810556e7ada: opt-in synthetic settings SSR, exact Origin + session CSRF, bounded form, per-session one-time CapitalConfirmation and existing 3-revision CAS, durable hashed session revocation and logout. 3 offline tests, 424 expected; extended Workerd scenario. Diff 8 files. CI https://github.com/smoc1983-web/Dca/actions/runs/46667457922 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46667458099 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46667457743 in_progress/null. D1 status not yet confirmed. No freeCash/trade changes or deployment. Shared read quota counts settings attempts. Retention and in-flight logout race, external owner login/MFA and physical Android open. Next verify all exact SHA CI, fix if red, then strengthen revocation/retention and audit.
