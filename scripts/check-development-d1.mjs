@@ -8,6 +8,7 @@ import {SourceMetrics,observeSourceRequest} from '../cloudflare/source-metrics.m
 import {DeliveryAudit} from '../cloudflare/delivery-audit.mjs';
 import {HealthNotices} from '../cloudflare/health-notices.mjs';
 import {TelegramClaimStore} from '../cloudflare/telegram-claim-store.mjs';
+import {createTelegramCommandReader} from '../cloudflare/telegram-command-read.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const mf=new Miniflare({modules:true,script:'export default {}',d1Databases:['DB']});
 try {
@@ -61,5 +62,10 @@ try {
  assert.equal(commandResults.filter(x=>x==='rate-limited').length,2);
  assert.equal(await new TelegramClaimStore(db,commandPolicy).claim({updateId:3,now:now+1000}),'duplicate');
  assert.equal(await commands.claim({updateId:5,now:now+1000}),'claimed');
+ await db.batch([db.prepare('CREATE TABLE dev_ledger_account(singleton INTEGER PRIMARY KEY,account_id TEXT NOT NULL)'),db.prepare("INSERT INTO dev_ledger_account VALUES(1,'a')")]);
+ const readCommands=createTelegramCommandReader({synthetic:true,accountId:'a',ledgerDb:db,monitorDb:db,healthPolicy:{maxTickAgeMs:180000,candleGraceMs:30000,pendingAgeMs:60000,dailyEnabled:false,dailyGraceMs:120000,sourceWindowMs:1000}});
+ assert.match((await readCommands({command:'health',now})).text,/binance-vision: OK 0, ошибок 1/);
+ assert.match((await readCommands({command:'status',now})).text,/Отсутствуют: 11/);
+ assert.match((await readCommands({command:'rating',now:Date.UTC(2026,11,1)})).text,/Данные устарели/);
  console.log('Miniflare D1: synthetic preflight, health, source metrics, delivery transitions and notices passed');
 } finally {await mf.dispose();}

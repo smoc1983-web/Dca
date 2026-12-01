@@ -543,3 +543,6 @@
 
 ## 2026-12-01 — DCA-20261201-05 — Telegram positions/stats read adapter
 - c9df95e offline CI 46572337309 job 142386264875 и D1 46572337250 job 142386264870 completed/success. Добавлены /positions и /stats в account-bound synthetic ledger reader: разделение manual/model, reserve-only counts, linked DCA/TP labels, stale/future execution guards, no live quotes, realized including partial sells, exact fees, bounded text. 3 SQLite tests + synthetic D1 assertions; expected 385 offline tests; CI pending. No live models, exchange, HTTP ingress, sender, production changes. Далее CI, rating/health/status, synthetic HTTP integration.
+
+## 2026-12-01 — DCA-20261201-06 — Telegram rating/health/status read router
+- bae40e9 offline CI 46645298711 job 142634826833 и D1 46645298715 job 142634826790 completed/success. Добавлен synthetic command reader/router, pinned historical active11 display projection with exact archive regression, stale label, account scope markers for ledger/monitor, allowlisted health/status and aggregate source counts. 4 unit tests + Miniflare assertions, expected 389 offline tests; CI pending. All 8 local read handlers exist, no HTTP ingress, live source, refresh, Telegram sender or production changes. Далее CI then synthetic ingress with claim/read wiring and end-to-end tests, then block 6 if external deployment blocked.
