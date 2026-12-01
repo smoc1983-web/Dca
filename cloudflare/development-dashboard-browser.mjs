@@ -8,6 +8,9 @@ import {renderDashboardPage,renderHistoryPage,renderHealthPage,renderChartPage} 
 import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
 import {LedgerWriteValidation} from './trade-store.mjs';
 import {DashboardRate} from './dashboard-rate.mjs';
+import {browserForm,csrfFor,sessionHash,sessionRevoked,revokeSession} from './dashboard-browser-security.mjs';
+import {CapitalConfirmation} from './capital-confirm.mjs';
+import {renderSettingsPage} from './dashboard-page.mjs';
 const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
 const response=(status,code,extra={})=>Response.json({status},{status:code,headers:{...common,...extra}});
 // Workerd can represent an empty POST as a non-null empty stream.
@@ -28,9 +31,10 @@ export default {
  async fetch(request,env){
   const u=new URL(request.url),path=u.pathname;
   const history=path==='/synthetic/browser/history',chart=path==='/synthetic/browser/chart';
-  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&!chart&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history','/synthetic/browser/health','/synthetic/browser/chart'].includes(path))return response('not-found',404);
-  const issue=path.endsWith('/session');
-  if(request.method!==(issue?'POST':'GET'))return response('method-not-allowed',405,{Allow:issue?'POST':'GET'});
+  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&!chart&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history','/synthetic/browser/health','/synthetic/browser/chart','/synthetic/browser/settings','/synthetic/browser/logout'].includes(path))return response('not-found',404);
+  const issue=path.endsWith('/session'),settings=path.endsWith('/settings'),logout=path.endsWith('/logout');
+  const allow=settings?['GET','POST']:[issue||logout?'POST':'GET'];
+  if(!allow.includes(request.method))return response('method-not-allowed',405,{Allow:allow.join(', ')});
   try{
    const c=await validateSessionConfig(env.DEV_BROWSER_CONFIG);
    if(u.origin!==c.origin)return response('not-found',404);
@@ -50,9 +54,40 @@ export default {
     const cookie=sessionCookie(await issueSession(c,now),c.ttlSeconds);
     return new Response(null,{status:303,headers:{...common,'Set-Cookie':cookie,Location:'/synthetic/browser/page'}});
    }
-   if(!await verifySession(c,readSessionCookie(request),now))return response('unauthorized',401);
+   const credential=readSessionCookie(request);
+   if(!await verifySession(c,credential,now))return response('unauthorized',401);
+   const marker=await env.DEV_BROWSER_DB.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
+   if(marker?.account_id!==c.accountId)throw Error('Account scope unavailable');
+   if(await sessionRevoked(env.DEV_BROWSER_DB,c.accountId,credential))return response('unauthorized',401);
+   const csrf=await csrfFor(credential);
+   if(logout){
+    if(!await browserForm(request,c.origin,csrf,[]))return response('invalid-request',400);
+    await revokeSession(env.DEV_BROWSER_DB,c.accountId,credential,now);
+    return new Response(null,{status:303,headers:{...common,'Set-Cookie':sessionCookie('',0),Location:'/synthetic/browser/page'}});
+   }
    const q=await quota('read');
    if(!q.allowed)return response('rate-limited',429,{'Retry-After':String(q.retryAfterSeconds)});
+   if(settings){
+    // Enabled only by an explicit fixture setting. No production write route.
+    if(c.settingsEnabled!==true)return response('not-found',404);
+    const db=env.DEV_BROWSER_DB;
+    const store=new CapitalConfirmation(db,{synthetic:true,accountId:c.accountId,scope:'web-'+(await sessionHash(credential)).slice(0,48),ttlMs:c.settingsTtlMs});
+    let preview=null,message=null;
+    if(request.method==='POST'){
+     // Parse exact form action, then validate the exact action-specific value.
+     const form=await browserForm(request,c.origin,csrf,['action','value']);
+     if(!form)return response('invalid-request',400);
+     if(form.action==='preview'&&/^(0|[1-9]\d{0,11})(\.\d{1,8})?$/.test(form.value)){
+      preview=await store.preview({capital:form.value,now});
+     }else if(form.action==='confirm'&&/^[a-f0-9]{32}$/.test(form.value)){
+      // Recheck immediately before the write; already-admitted work can race logout.
+      if(await sessionRevoked(db,c.accountId,credential))return response('unauthorized',401);
+      message=(await store.confirm({code:form.value,now})).text;
+     }else return response('invalid-request',400);
+    }
+    const view=await readDashboard(db,{synthetic:true,accountId:c.accountId,now});
+    return new Response(renderSettingsPage({csrf,capital:view.balances?.allocatedCapital,preview,message}),{headers:{...common,'Content-Security-Policy':common['Content-Security-Policy'].replace("form-action 'none'","form-action 'self'"),'Content-Type':'text/html; charset=utf-8'}});
+   }
    if(path==='/synthetic/browser/health'){
     const view=await readDashboardHealth(env.DEV_BROWSER_DB,env.DEV_BROWSER_MONITOR_DB,{synthetic:true,accountId:c.accountId,now,policy:c.healthPolicy});
     return new Response(renderHealthPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
@@ -73,7 +108,7 @@ export default {
     }catch(error){if(error instanceof LedgerWriteValidation)return response('invalid-page',400);throw error;}
    }
    const view=await readDashboard(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,now});
-   return new Response(renderDashboardPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
+   return new Response(renderDashboardPage(view,{settingsEnabled:c.settingsEnabled===true,csrf}),{headers:{...common,'Content-Security-Policy':common['Content-Security-Policy'].replace("form-action 'none'","form-action 'self'"),'Content-Type':'text/html; charset=utf-8'}});
   }catch{return response('unavailable',503);}
  }
 };

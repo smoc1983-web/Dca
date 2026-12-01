@@ -12,14 +12,14 @@ import {COOKIE} from '../cloudflare/dashboard-session.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
-const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
+const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,settingsEnabled:true,settingsTtlMs:60000,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
 let outbound=0;
 const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-browser.mjs',compatibilityDate:'2026-07-30',
  bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
  outboundService:()=>{outbound++;return new Response(null,{status:500});}});
 try{
  const db=await mf.getD1Database('DEV_BROWSER_DB');
- for(const name of ['trade-ledger-schema','development-ledger-account-schema','budget-store-schema','cash-store-schema','dashboard-rate-schema']){
+ for(const name of ['trade-ledger-schema','development-ledger-account-schema','budget-store-schema','cash-store-schema','dashboard-rate-schema','dashboard-browser-security-schema','capital-confirm-schema']){
   const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').split(/(?=^CREATE )/m).filter(s=>s.startsWith('CREATE ')).map(s=>s.trim());
   await db.batch(statements.map(s=>db.prepare(s)));
  }
@@ -99,5 +99,35 @@ try{
  assert.equal(race.filter(r=>r.status===429).length,2);
  assert.ok(race.filter(r=>r.status===429).every(r=>r.headers.get('Retry-After')==='60'));
  assert.equal((await ledger.snapshot()).revision,rev);assert.equal(outbound,0);
+ // Dedicated fixture phase: clear only test quotas, not journals.
+ await db.prepare('DELETE FROM dev_dashboard_rate').run();
+ const settingsUrl=origin+'/synthetic/browser/settings',logoutUrl=origin+'/synthetic/browser/logout';
+ const getSettings=async Cookie=>await mf.dispatchFetch(settingsUrl,{headers:{Cookie}});
+ const settings=await getSettings(credential);assert.equal(settings.status,200);
+ const settingsHtml=await settings.text(),csrf=settingsHtml.match(/name="csrf" value="([a-f0-9]{64})"/)[1];
+ assert.match(settingsHtml,/Текущий капитал: 800 USDT/);
+ const post=(url,Cookie,body,Origin=origin)=>mf.dispatchFetch(url,{method:'POST',headers:{Cookie,Origin,'Content-Type':'application/x-www-form-urlencoded'},body,redirect:'manual'});
+ const beforeCapital=await b.snapshot(),cashBeforeCapital=await c.load();
+ assert.equal((await post(settingsUrl,credential,'csrf='+csrf+'&action=preview&value=1000','https://other.fixture')).status,400);
+ assert.equal((await post(settingsUrl,credential,'csrf='+csrf+'&action=preview&value=1000&value=2000')).status,400);
+ const pre=await post(settingsUrl,credential,'csrf='+csrf+'&action=preview&value=1000');
+ assert.equal(pre.status,200);const preHtml=await pre.text();assert.match(preHtml,/Будет.*1000 USDT/);
+ const code=preHtml.match(/name="value" value="([a-f0-9]{32})"/)[1];
+ assert.deepEqual(await b.snapshot(),beforeCapital);
+ const other=await getSettings(credential2),otherCsrf=(await other.text()).match(/name="csrf" value="([a-f0-9]{64})"/)[1];
+ const wrong=await post(settingsUrl,credential2,'csrf='+otherCsrf+'&action=confirm&value='+code);
+ assert.match(await wrong.text(),/недействительно/);
+ const confirmed=await post(settingsUrl,credential,'csrf='+csrf+'&action=confirm&value='+code);
+ assert.match(await confirmed.text(),/Выделенный капитал подтверждён: 1000 USDT/);
+ const afterCapital=await b.snapshot();assert.equal(afterCapital.state.settings.capital,'1000');assert.equal(afterCapital.state.settings.freeCash,beforeCapital.state.settings.freeCash);
+ assert.deepEqual(await c.load(),cashBeforeCapital);assert.equal((await ledger.snapshot()).revision,rev);
+ const replay=await post(settingsUrl,credential,'csrf='+csrf+'&action=confirm&value='+code);assert.match(await replay.text(),/недействительно/);
+ assert.deepEqual(await b.snapshot(),afterCapital);
+ assert.equal((await post(logoutUrl,credential,'csrf='+otherCsrf)).status,400);
+ const out=await post(logoutUrl,credential,'csrf='+csrf);assert.equal(out.status,303);assert.match(out.headers.get('Set-Cookie'),/Max-Age=0/);
+ assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:credential}})).status,401);
+ assert.equal((await post(settingsUrl,credential,'csrf='+csrf+'&action=confirm&value='+code)).status,401);
+ assert.equal((await mf.dispatchFetch(page,{headers:{Cookie:credential2}})).status,200);
+ assert.equal(outbound,0);
  console.log('Dashboard browser: isolated signed session, protected HTML, zero journal writes and zero outbound');
 }finally{await mf.dispose();}
