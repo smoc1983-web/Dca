@@ -2,6 +2,7 @@
 // Prepared replies are test JSON, not Telegram Bot API instructions.
 import {isSyntheticToken,matchesToken} from './synthetic-bearer.mjs';
 import {handleReadOnlyUpdate} from './telegram-readonly.mjs';
+import {createTelegramDeposit} from './capital-confirm.mjs';
 import {TelegramClaimStore} from './telegram-claim-store.mjs';
 import {createTelegramCommandReader} from './telegram-command-read.mjs';
 const reply=(status,code=200,extra={})=>Response.json(typeof status==='string'?{status}:status,{status:code,headers:{'Cache-Control':'no-store',...extra}});
@@ -40,7 +41,8 @@ export default {
     if(marker?.account_id!==config.accountId)throw Error('Account scope unavailable');
     return store.claim(raw);
    };
-   const result=await handleReadOnlyUpdate({config,headerSecret:secret,update,now:Date.now(),claim,read});
+   const deposit=config.depositEnabled===true?createTelegramDeposit(ledgerDb,config):undefined;
+   const result=await handleReadOnlyUpdate({config,headerSecret:secret,update,now:Date.now(),claim,read,deposit});
    return result.status==='unavailable'?reply('unavailable',503):reply(result);
   }catch{return reply('unavailable',503);}
  }
