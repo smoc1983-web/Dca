@@ -14,7 +14,7 @@ import {CapitalConfirmation} from '../cloudflare/capital-confirm.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
-const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,settingsEnabled:true,settingsTtlMs:60000,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
+const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,settingsEnabled:true,settingsTtlMs:60000,modelLevelsEnabled:true,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
 let outbound=0;
 const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-browser.mjs',compatibilityDate:'2026-07-30',
  bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
@@ -86,8 +86,16 @@ try{
  assert.equal((await ledger.snapshot()).revision,rev);assert.equal(outbound,0);
  const chartUrl=origin+'/synthetic/browser/chart';
  assert.equal((await mf.dispatchFetch(chartUrl)).status,401);
+ const modelTime=Math.floor(now/300000)*300000-300000;
+ const entry={symbol:'ADAUSDT',tf:'5m',params:{symbol:'ADAUSDT',drops:[.05,.06,.08,.10,.12],tp:.03,tick:.01},s:{lastTime:modelTime,qty:0.4,average:97.5,dca:1,lastEntry:95,cycleStart:100,cycleStartedAt:modelTime-300000},private:'never-render'};
+ await monitor.prepare('INSERT INTO models(key,model,next_close,rev) VALUES(?,?,?,?)').bind('ADAUSDT:5m',JSON.stringify(entry),modelTime+600000,7).run();
+ const modelBefore=await monitor.prepare('SELECT * FROM models WHERE key=?').bind('ADAUSDT:5m').first();
  const chartRes=await mf.dispatchFetch(chartUrl+'?key=ADAUSDT%3A5m',{headers});
- assert.equal(chartRes.status,200);assert.match(await chartRes.text(),/Свечи недоступны/);
+ assert.equal(chartRes.status,200);const chartHtml=await chartRes.text();
+ assert.match(chartHtml,/Свечи недоступны/);assert.match(chartHtml,/Отдельное состояние модели/);
+ assert.match(chartHtml,/DCA2 · 89.3 USDT/);assert.match(chartHtml,/100.43 USDT/);
+ assert.doesNotMatch(chartHtml,/never-render|model-receipt|model-cycle/);
+ assert.deepEqual(await monitor.prepare('SELECT * FROM models WHERE key=?').bind('ADAUSDT:5m').first(),modelBefore);
  assert.equal((await mf.dispatchFetch(chartUrl+'?key=SUIUSDT%3A5m',{headers})).status,400);
  // Ten authenticated read attempts consumed, including invalid query parameters.
  const counts=await db.prepare("SELECT bucket,used FROM dev_dashboard_rate ORDER BY bucket").all();

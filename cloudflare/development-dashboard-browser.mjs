@@ -4,6 +4,7 @@ import {validateSessionConfig,issueSession,verifySession,readSessionCookie,sessi
 import {readDashboard} from './dashboard-read.mjs';
 import {readDashboardHealth} from './dashboard-health.mjs';
 import {chartKey,readDashboardChart} from './dashboard-chart.mjs';
+import {readModelLevels} from './dashboard-model-levels.mjs';
 import {renderDashboardPage,renderHistoryPage,renderHealthPage,renderChartPage} from './dashboard-page.mjs';
 import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
 import {LedgerWriteValidation} from './trade-store.mjs';
@@ -102,6 +103,7 @@ export default {
      const key=chartKey(u.searchParams);
      const series=c.chartFixtures?.[key]??null;
      const view=await readDashboardChart(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,now,key,series});
+     if(c.modelLevelsEnabled===true)view.modelState=await readModelLevels(env.DEV_BROWSER_MONITOR_DB,{synthetic:true,accountId:c.accountId,now,key});
      return new Response(renderChartPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
     }catch(error){if(error instanceof LedgerWriteValidation)return response('invalid-chart',400);throw error;}
    }
