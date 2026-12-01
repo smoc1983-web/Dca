@@ -566,3 +566,6 @@
 ## 2026-12-01 — DCA-20261201-12 — Chromium mobile layout acceptance
 - f2e21ce offline CI 46649220994 job 142648576903 и D1 46649221004 job 142648577125 completed/success. Session empty POST correction confirmed.
 - Separate Playwright Chromium browser layout CI with pinned 1.56.1, 5 viewport widths, empty/filled synthetic data, document overflow, grid breakpoints, rating rows, labels, anchor navigation and no outbound; screenshot artifacts. No production changes. CI pending, not physical Android check. Next layout results/fix then paginated execution history, health and rate limit.
+
+## 2026-12-01 — DCA-20261201-13 — Исправление конфигурации browser layout CI
+- Run 46649804094 failure before jobs (jobs=[]); workflow YAML run value started with quoted executable followed by arguments, invalid YAML. Changed to block scalar. Browser tests not yet run; no dashboard code changes. New CI pending; annotation endpoint unavailable. Production unchanged.
