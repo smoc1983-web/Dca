@@ -694,3 +694,7 @@
 
 ## 2026-12-01 — DCA-20261201-11 — Browser session empty POST compatibility
 - 489b0de offline CI 46648898146 job 142647413333 completed/success; D1 46648898010 job 142647412797 failed at scripts/check-development-dashboard.mjs:33 (400 !== 303); earlier Telegram and D1 steps passed, later skipped. Likely cause: Workerd empty POST may have non-null stream. Dev f2e21cec04b0e62b15b94f661806f773901564d6: bounded empty-stream check, reject any byte, preserve auth/Origin. New regression test + HTTP nonempty rejection. Expected 405 offline tests; CI https://github.com/smoc1983-web/Dca/actions/runs/46649220994 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46649221004 in_progress/null. No production changes. Do not advance to next feature until D1 succeeds.
+
+## 2026-12-01 — DCA-20261201-12 — Chromium mobile layout acceptance
+- f2e21ce offline CI 46649220994 job 142648576903 и D1 46649221004 job 142648577125 completed/success. Session empty POST correction confirmed.
+- Dev ecf0e67b79afc475da41976a6f5d05ca7be4520d: separate pinned Playwright Chromium browser layout CI, 5 viewport widths, empty/filled synthetic data, document overflow, grid breakpoints, rating rows, labels, anchor navigation, no outbound; screenshot artifacts. Diff 5 files. CI https://github.com/smoc1983-web/Dca/actions/runs/46649806479 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46649804094 completed/failure. No physical Android test or production changes. Next layout results/fix then paginated execution history, health and rate limit.
