@@ -4,8 +4,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
+import {createTelegramLedgerReader} from '../cloudflare/telegram-ledger-read.mjs';
 const schema=['trade-ledger-schema.sql','budget-store-schema.sql','cash-store-schema.sql'].map(f=>readFileSync(new URL('../cloudflare/'+f,import.meta.url),'utf8')).join('\n');
-function port(db,intercept){return {prepare(sql){let args=[];return {bind(...v){args=v;return this;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){if(intercept)await intercept(sql);const r=db.prepare(sql).run(...args);return {meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}};}};}};}
+function port(db,intercept){return {prepare(sql){let args=[];return {bind(...v){args=v;return this;},async all(){return {results:db.prepare(sql).all(...args)};},async first(){return db.prepare(sql).get(...args)??null;},async run(){if(intercept)await intercept(sql);const r=db.prepare(sql).run(...args);return {meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}};}};}};}
 const cmd=(kind,opId,expectedRevision,o={})=>({kind,opId,actor:'test',recordedAt:10,expectedRevision,confirmed:true,...o});
 const init=cmd('init','init',null,{cashGuardMaxAgeMs:100,settings:{policy:'equal-slots-v1',capital:'800',freeCash:'800',maxCycles:1,feeRate:'0.001'}});
 const reserve=cmd('reserve','r',0,{id:'c',symbol:'ADAUSDT',tickSize:'0.01',exitFeeRate:'0.001'});
@@ -112,4 +113,37 @@ test('capital confirmation rejects stale budget, ledger and cash, missing confir
  armed=true;await assert.rejects(b.apply(change),/Stale cash/);assert.equal((await b.snapshot()).state.settings.capital,'800');
  const fresh=await c.previewCapital({capital:'900',now:10});assert.equal((await b.apply(confirmFrom(fresh,'fresh'))).status,'stored');
  assert.equal((await b.snapshot()).state.settings.freeCash,'800');
+});
+
+
+function telegramReader(db,accountId='a'){
+ db.exec("CREATE TABLE IF NOT EXISTS dev_ledger_account(singleton INTEGER PRIMARY KEY,account_id TEXT NOT NULL); INSERT OR IGNORE INTO dev_ledger_account VALUES(1,'a');");
+ return createTelegramLedgerReader(port(db),{synthetic:true,accountId});
+}
+test('Telegram balance distinguishes recorded balance, reserve and allocation; read-only',async t=>{
+ const {db,b,c}=await fixture(t);await c.write(obs());await b.apply(reserve);
+ const read=telegramReader(db),before=await b.snapshot(),cashBefore=await c.load();
+ const result=await read({command:'balance',now:10});
+ assert.match(result.text,/Выделенный капитал: 800 USDT/);
+ assert.match(result.text,/Удержано под циклы: 520\.05078125 USDT/);
+ assert.match(result.text,/Последний записанный свободный остаток: 800 USDT/);
+ assert.match(result.text,/Сверка журнала: пройдена/);
+ assert.match(result.text,/Консервативный остаток для новых циклов: 279\.94921875 USDT/);
+ assert.deepEqual(await b.snapshot(),before);assert.deepEqual(await c.load(),cashBefore);
+});
+test('Telegram stale or missing observation cannot display verified available cash',async t=>{
+ const {db,c}=await fixture(t),read=telegramReader(db);
+ assert.match((await read({command:'balance',now:10})).text,/наблюдение остатка отсутствует/);
+ await c.write(obs());
+ const stale=(await read({command:'balance',now:106})).text;
+ assert.match(stale,/Сверка журнала: не пройдена/);assert.match(stale,/Консервативный остаток для новых циклов: 0 USDT/);
+});
+test('Telegram settings allowlisted, scope mismatch and unknown commands fail closed',async t=>{
+ const {db,b}=await fixture(t),read=telegramReader(db);
+ const before=await b.snapshot(),result=await read({command:'settings',now:10});
+ assert.match(result.text,/Лимит циклов: 1/);assert.match(result.text,/Расчётная комиссия: 0\.1%/);
+ assert.match(result.text,/только чтение/);assert.deepEqual(await b.snapshot(),before);
+ await assert.rejects(telegramReader(db,'other')({command:'balance',now:10}),/scope/);
+ await assert.rejects(read({command:'buy',now:10}),/Unsupported/);
+ assert.throws(()=>createTelegramLedgerReader(port(db),{synthetic:false,accountId:'a'}),/synthetic/);
 });

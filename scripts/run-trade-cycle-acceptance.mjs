@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
+import {createTelegramLedgerReader} from '../cloudflare/telegram-ledger-read.mjs';
 
 export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const cycleId='cycle-ada',symbol='ADAUSDT',openingAt=Date.now()-60_000;
@@ -56,6 +57,12 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(reservation.summary.held,'520.05078125');
  assert.equal(reservation.summary.available,'279.94921875');
  assert.equal(reservation.summary.cycles[0].status,'awaiting_fill');
+ const telegramRead=createTelegramLedgerReader(db,{synthetic:true,accountId});
+ const beforeTelegram=await status();
+ assert.match((await telegramRead({command:'balance',now:Date.now()})).text,/Консервативный остаток для новых циклов: 279\.94921875 USDT/);
+ assert.match((await telegramRead({command:'settings',now:Date.now()})).text,/Лимит циклов: 1/);
+ await assert.rejects(createTelegramLedgerReader(db,{synthetic:true,accountId:'wrong-account'})({command:'balance',now:Date.now()}),/scope/);
+ assert.deepEqual(await status(),beforeTelegram);
 
  await record(execution('start-a',1,'buy','100','0.1','0.01',0));
  const startPartial=(await budget.snapshot()).summary.cycles[0];
