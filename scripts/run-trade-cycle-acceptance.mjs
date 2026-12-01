@@ -4,6 +4,7 @@ import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
 import {createTelegramLedgerReader} from '../cloudflare/telegram-ledger-read.mjs';
 import {readDashboard} from '../cloudflare/dashboard-read.mjs';
+import {renderDashboardPage} from '../cloudflare/dashboard-page.mjs';
 
 export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const cycleId='cycle-ada',symbol='ADAUSDT',openingAt=Date.now()-60_000;
@@ -88,6 +89,9 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(openDashboard.positions.rows[0].nextDca.price,'89.3');
  assert.equal(openDashboard.positions.rows[0].quantity,'0.4');
  assert.equal(openDashboard.positions.rows[0].unrealizedPnl,null);
+ const html=renderDashboardPage(openDashboard);
+ assert.ok(html.includes('DCA2 · 89.3 USDT'));
+ assert.ok(html.includes('Свечи недоступны'));
  assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/Расчётный DCA2: 89\.3 USDT/);
 
  await record(execution('sell-a',4,'sell','110','0.1','0.011',null));
@@ -120,6 +124,7 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(closedDashboard.statistics.manual.realizedPnl,'4.917');
  assert.equal(closedDashboard.positions.total,0);
  assert.equal(closedDashboard.balances.held,'0');
+ assert.ok(renderDashboardPage(closedDashboard).includes('4.917 USDT'));
  assert.match((await telegramRead({command:'stats',now:Date.now()})).text,/Реализованный PnL \(включая частичные продажи\): 4\.917 USDT/);
  assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/В журнале нет открытых позиций/);
  assert.equal(report.remainingPositionCost,'0');
