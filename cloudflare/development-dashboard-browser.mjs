@@ -6,6 +6,7 @@ import {readDashboardHealth} from './dashboard-health.mjs';
 import {renderDashboardPage,renderHistoryPage,renderHealthPage} from './dashboard-page.mjs';
 import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
 import {LedgerWriteValidation} from './trade-store.mjs';
+import {DashboardRate} from './dashboard-rate.mjs';
 const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
 const response=(status,code,extra={})=>Response.json({status},{status:code,headers:{...common,...extra}});
 // Workerd can represent an empty POST as a non-null empty stream.
@@ -33,17 +34,24 @@ export default {
    const c=await validateSessionConfig(env.DEV_BROWSER_CONFIG);
    if(u.origin!==c.origin)return response('not-found',404);
    const now=Date.now();
+   async function quota(bucket){
+    const marker=await env.DEV_BROWSER_DB.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
+    if(marker?.account_id!==c.accountId)throw Error('Account scope unavailable');
+    return new DashboardRate(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,policy:c.ratePolicy}).admit({bucket,now});
+   }
    if(issue){
     // Only trusted synthetic gateway can mint a session. No request account selection.
     const token=readBearer(request);
     if(!token||!await matchesToken(token,c.gatewayToken))return response('unauthorized',401);
     if(request.headers.has('Origin')||!await emptyBody(request))return response('invalid-request',400);
-    const marker=await env.DEV_BROWSER_DB.prepare('SELECT account_id FROM dev_ledger_account WHERE singleton=1').first();
-    if(marker?.account_id!==c.accountId)return response('unavailable',503);
+    const q=await quota('issue');
+    if(!q.allowed)return response('rate-limited',429,{'Retry-After':String(q.retryAfterSeconds)});
     const cookie=sessionCookie(await issueSession(c,now),c.ttlSeconds);
     return new Response(null,{status:303,headers:{...common,'Set-Cookie':cookie,Location:'/synthetic/browser/page'}});
    }
    if(!await verifySession(c,readSessionCookie(request),now))return response('unauthorized',401);
+   const q=await quota('read');
+   if(!q.allowed)return response('rate-limited',429,{'Retry-After':String(q.retryAfterSeconds)});
    if(path==='/synthetic/browser/health'){
     const view=await readDashboardHealth(env.DEV_BROWSER_DB,env.DEV_BROWSER_MONITOR_DB,{synthetic:true,accountId:c.accountId,now,policy:c.healthPolicy});
     return new Response(renderHealthPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});

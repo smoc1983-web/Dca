@@ -577,3 +577,7 @@
 ## 2026-12-01 — DCA-20261201-15 — Browser health diagnostics
 - c9c57b2 offline 46650477364 job 142652985184, D1 46650477524 job 142652985406 and Chromium 46650477575 job 142652985689 completed/success. History verified.
 - Added authenticated synthetic health page with explicit policy and account markers on ledger+monitor, active11 health, source aggregates, separate delivery audit, missing/unavailable states, no raw IDs/errors. Three offline tests, 411 expected, Workerd scenario. CI pending. No production changes. Next CI then rate limit and chart data contract.
+
+## 2026-12-01 — DCA-20261201-16 — Browser request quotas
+- dbc580e offline 46651012312 job 142654877964, D1 46651012315 job 142654878203 and Chromium 46651012296 job 142654877982 completed/success. Diagnostics verified.
+- Added bounded per-account synthetic fixed-window D1 quota, atomic upsert, separate issue/read buckets shared across sessions, auth+marker before quota, 429/Retry-After; no trade mutations or private request data. Four SQLite tests, expected 415 offline tests, Workerd concurrent multi-session acceptance. CI pending. Fixture 10 reads/60s, 2 issues/60s; not production policy, fixed-window boundary burst possible, edge and server API limit open. Next CI then chart data contract. No production changes.

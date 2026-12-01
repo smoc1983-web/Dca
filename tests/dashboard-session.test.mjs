@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {COOKIE,issueSession,verifySession,readSessionCookie,sessionCookie} from '../cloudflare/dashboard-session.mjs';
 import worker from '../cloudflare/development-dashboard-browser.mjs';
-const c={synthetic:true,accountId:'a',ownerId:'owner',origin:'https://fixture.test',signingKey:'A'.repeat(43),gatewayToken:'B'.repeat(43),ttlSeconds:60};
+const c={synthetic:true,accountId:'a',ownerId:'owner',origin:'https://fixture.test',signingKey:'A'.repeat(43),gatewayToken:'B'.repeat(43),ttlSeconds:60,ratePolicy:{windowMs:60000,readLimit:10,issueLimit:10}};
 const now=Date.UTC(2026,11,1);
 test('signed session expires at exact cutoff and is bound to owner, account, origin and signing key',async()=>{
  const v=await issueSession(c,now);assert.equal(await verifySession(c,v,now),true);
@@ -34,7 +34,7 @@ test('browser handler rejects wrong route, method, origin, no session and untrus
 });
 
 test('gateway accepts a zero-length stream but refuses any payload',async()=>{
- const env={DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:c,DEV_BROWSER_DB:{prepare:()=>({first:async()=>({account_id:'a'})})}};
+ const env={DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:c,DEV_BROWSER_DB:{prepare:()=>({first:async()=>({account_id:'a'}),bind(){return this;},async run(){return {meta:{changes:1}};}})}};
  const post=body=>new Request(c.origin+'/synthetic/browser/session',{method:'POST',headers:{Authorization:'Bearer '+c.gatewayToken},body});
  for(const body of [undefined,'',new Uint8Array(0)]){
   const r=await worker.fetch(post(body),env);assert.equal(r.status,303);assert.match(r.headers.get('Set-Cookie'),/HttpOnly/);
