@@ -7,7 +7,7 @@ import {CapitalConfirmation,purgeExpiredConfirmations} from '../cloudflare/capit
 const schema=name=>readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8');
 function fixture(t){
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());
- for(const n of ['dashboard-browser-security-schema','capital-confirm-schema','development-ledger-account-schema'])db.exec(schema(n));
+ for(const n of ['trade-ledger-schema','development-ledger-account-schema','dashboard-browser-security-schema','capital-confirm-schema'])db.exec(schema(n));
  db.prepare('INSERT INTO dev_ledger_account VALUES(1,?)').run('a');
  const port={prepare(sql){let args=[];return {bind(...v){args=v;return this;},async run(){return {meta:{changes:Number(db.prepare(sql).run(...args).changes)}};},async first(){return db.prepare(sql).get(...args)??null;}};}};
  return {db,port};

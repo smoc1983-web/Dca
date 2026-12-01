@@ -20,9 +20,10 @@ const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflar
  bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
  outboundService:()=>{outbound++;return new Response(null,{status:500});}});
 try{
+ // Remove standalone SQL comments before splitting on CREATE; preserve trigger bodies.
  const db=await mf.getD1Database('DEV_BROWSER_DB');
  for(const name of ['trade-ledger-schema','development-ledger-account-schema','budget-store-schema','cash-store-schema','dashboard-rate-schema','dashboard-browser-security-schema','capital-confirm-schema']){
-  const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').split(/(?=^CREATE )/m).filter(s=>s.startsWith('CREATE ')).map(s=>s.trim());
+  const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').replace(/^[ \t]*--[^\r\n]*$/gm,'').split(/(?=^CREATE )/m).map(s=>s.trim()).filter(s=>s.startsWith('CREATE '));
   await db.batch(statements.map(s=>db.prepare(s)));
  }
  await db.prepare('INSERT INTO dev_ledger_account VALUES(1,?)').bind(accountId).run();
@@ -33,7 +34,7 @@ try{
  await c.write(cmd('observe','obs',1,{time:now,free:'800',locked:'0',completeHistory:true}));
  const monitor=await mf.getD1Database('DEV_BROWSER_MONITOR_DB');
  for(const name of ['trade-ledger-schema','development-ledger-account-schema','schema','operational-telemetry-schema']){
-  const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').split(/(?=^CREATE )/m).filter(s=>s.startsWith('CREATE ')).map(s=>s.trim());
+  const statements=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8').replace(/^[ \t]*--[^\r\n]*$/gm,'').split(/(?=^CREATE )/m).map(s=>s.trim()).filter(s=>s.startsWith('CREATE '));
   await monitor.batch(statements.map(s=>monitor.prepare(s)));
  }
  await monitor.prepare('INSERT INTO dev_ledger_account VALUES(1,?)').bind(accountId).run();
