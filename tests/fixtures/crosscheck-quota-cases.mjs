@@ -56,6 +56,32 @@ export async function exerciseQuota(db){
  assert.equal((await claim(extra('unknown'))).status,'reserved');
  assert.equal((await q.settle(settle('unknown','uncertain'))).status,'settled');
  assert.equal((await claim(extra('unknown',now+day))).status,'not-reserved');
+ await clear();
+ // Two reserved requests compete for a single durable gate. A denial must be
+ // committed together with releasing the gate, so the other cannot dispatch.
+ assert.equal((await claim(extra('dispatch-a'))).status,'reserved');
+ assert.equal((await claim(extra('dispatch-b'))).status,'reserved');
+ const start=id=>q.beginDispatch({synthetic:true,id:'extra:'+id,now});
+ const dispatch=await Promise.all([start('dispatch-a'),start('dispatch-b')]);
+ assert.equal(dispatch.filter(x=>x.status==='dispatching').length,1);
+ const winner=dispatch[0].status==='dispatching'?'dispatch-a':'dispatch-b',loser=winner==='dispatch-a'?'dispatch-b':'dispatch-a';
+ assert.equal((await start(winner)).status,'not-dispatching');
+ assert.equal((await new CrosscheckQuota(db).beginDispatch({synthetic:true,id:'extra:'+loser,now})).status,'not-dispatching');
+ assert.equal((await q.settle(settle(winner,'denied'))).status,'settled');
+ assert.equal((await start(loser)).status,'not-dispatching');
+ assert.equal((await q.settle(settle(loser,'failed'))).status,'settled');
+ await clear();
+ // Releasing on ordinary settlement allows the next request, but an expired
+ // reservation or an unsettled dispatch cannot be taken over by a new worker.
+ assert.equal((await claim(extra('first'))).status,'reserved');
+ assert.equal((await claim(extra('second'))).status,'reserved');
+ assert.equal((await start('first')).status,'dispatching');
+ assert.equal((await start('second')).status,'not-dispatching');
+ assert.equal((await q.settle(settle('first','ok'))).status,'settled');
+ assert.equal((await start('second')).status,'dispatching');
+ assert.equal((await q.settle(settle('second','uncertain'))).status,'settled');
+ assert.equal((await claim(extra('expired-dispatch'))).status,'reserved');
+ assert.equal((await q.beginDispatch({synthetic:true,id:'extra:expired-dispatch',now:now+1001})).status,'not-dispatching');
  await db.prepare('DROP TABLE dev_crosscheck_guard').run();
  assert.equal((await claim(extra('storage-fail',now+day))).status,'unavailable');
 }

@@ -35,6 +35,17 @@ export async function runSyntheticCrosscheck(db,input={},ports={}){
   await settle('failed',validTime(dispatch)?Math.max(dispatch,reservedAt):reservedAt);
   return result('unverified','reservation-expired');
  }
+ const gate=await quota.beginDispatch({synthetic,id,now:dispatch});
+ if(gate.status!=='dispatching'){
+  await settle('failed',dispatch);
+  return result('unverified','dispatch-'+gate.status);
+ }
+ const admittedAt=clock();
+ if(!validTime(admittedAt)||admittedAt<dispatch||admittedAt-reservedAt>1000||
+    Math.floor(admittedAt/60000)!==Math.floor(reservedAt/60000)){
+  await settle('failed',validTime(admittedAt)?Math.max(admittedAt,reservedAt):reservedAt);
+  return result('unverified','dispatch-expired');
+ }
  let response;
  try{response=await transport(Object.freeze({...identity,id}));}
  catch{
@@ -42,7 +53,7 @@ export async function runSyntheticCrosscheck(db,input={},ports={}){
   return result('unverified',ok?'transport-uncertain':'settlement-unavailable');
  }
  const observed=clock();
- if(!validTime(observed)||observed<dispatch){await settle('uncertain',reservedAt);return result('unverified','clock-invalid');}
+ if(!validTime(observed)||observed<admittedAt){await settle('uncertain',reservedAt);return result('unverified','clock-invalid');}
  if(response?.status===451||response?.status===403||response?.status===418){
   const ok=await settle('denied',observed);
   return result('unverified',ok?'access-denied':'settlement-unavailable');

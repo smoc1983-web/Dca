@@ -26,6 +26,21 @@ export class CrosscheckQuota{
    return {status:r.meta.changes===1?'reserved':'not-reserved',productionAllowed:false};
   }catch{return {status:'unavailable',productionAllowed:false};}
  }
+ // A single durable dispatch gate per provider key. No lease takeover: a crash
+ // with unknown transport outcome requires explicit review rather than retry.
+ async beginDispatch({synthetic,id,now}={}){
+  if(synthetic!==true||typeof id!=='string'||!validTime(now))throw Error('Invalid synthetic dispatch');
+  try{
+   const r=await this.db.prepare(`INSERT OR IGNORE INTO dev_crosscheck_dispatch(singleton,attempt_id,started_at)
+    SELECT 1,a.id,? FROM dev_crosscheck_attempts a JOIN dev_crosscheck_guard g ON g.id=1
+    WHERE a.id=? AND a.outcome='reserved' AND a.reserved_at<=? AND a.reserved_at>=?
+    AND CAST(a.reserved_at/60000 AS INTEGER)=CAST(?/60000 AS INTEGER)
+    AND g.halted=0 AND g.blocked_until<=? AND g.last_observed<=?
+    AND NOT EXISTS(SELECT 1 FROM dev_crosscheck_attempts WHERE reserved_at>?)`)
+    .bind(now,id,now,now-1000,now,now,now,now).run();
+   return {status:r.meta.changes===1?'dispatching':'not-dispatching',productionAllowed:false};
+  }catch{return {status:'unavailable',productionAllowed:false};}
+ }
  async settle({synthetic,id,now,outcome,retryAfterMs}={}){
   if(synthetic!==true||typeof id!=='string'||!validTime(now)||!outcomes.includes(outcome)||
    (outcome==='rate-limited'?(!Number.isSafeInteger(retryAfterMs)||retryAfterMs<minute||!validTime(now+retryAfterMs)):retryAfterMs!==undefined))throw Error('Invalid synthetic quota settlement');
@@ -38,7 +53,9 @@ export class CrosscheckQuota{
      .bind(now,outcome==='rate-limited'?now+retryAfterMs:0,outcome==='denied'?1:0,id,now),
     this.db.prepare(`UPDATE dev_crosscheck_attempts SET outcome=?,settled_at=?
      WHERE id=? AND outcome='reserved' AND reserved_at<=?
-     AND EXISTS(SELECT 1 FROM dev_crosscheck_guard WHERE id=1)`).bind(outcome,now,id,now)
+     AND EXISTS(SELECT 1 FROM dev_crosscheck_guard WHERE id=1)`).bind(outcome,now,id,now),
+    this.db.prepare(`DELETE FROM dev_crosscheck_dispatch WHERE singleton=1 AND attempt_id=?
+     AND EXISTS(SELECT 1 FROM dev_crosscheck_attempts WHERE id=? AND outcome<>'reserved')`).bind(id,id)
    ]);
    return {status:results[1].meta.changes===1?'settled':'not-settled',productionAllowed:false};
   }catch{return {status:'unavailable',productionAllowed:false};}

@@ -16,3 +16,9 @@ CREATE TABLE IF NOT EXISTS dev_crosscheck_guard (
  last_observed INTEGER NOT NULL DEFAULT 0 CHECK(last_observed>=0)
 );
 INSERT OR IGNORE INTO dev_crosscheck_guard(id) VALUES(1);
+
+CREATE TABLE IF NOT EXISTS dev_crosscheck_dispatch (
+ singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+ attempt_id TEXT NOT NULL UNIQUE,
+ started_at INTEGER NOT NULL CHECK(started_at>=0)
+);
