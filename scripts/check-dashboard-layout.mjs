@@ -61,14 +61,19 @@ try{
   await context.route(origin+'/**',async route=>{
    const request=route.request(),path=new URL(request.url()).pathname;
    let html;
-   if(request.method()==='GET'&&path==='/synthetic/browser/page')html=loggedOut?'<h1>Сессия завершена</h1>':renderDashboardPage(filled,{settingsEnabled:true,csrf});
+   if(request.method()==='GET'&&path==='/synthetic/browser/page'){
+    if(loggedOut)return route.fulfill({status:401,contentType:'text/html; charset=utf-8',body:'<h1>Сессия завершена</h1>'});
+    html=renderDashboardPage(filled,{settingsEnabled:true,csrf});
+   }
    else if(request.method()==='GET'&&path==='/synthetic/browser/settings')html=renderSettingsPage({csrf,capital:'800'});
    else if(request.method()==='POST'){
     const form=Object.fromEntries(new URLSearchParams(request.postData()??''));
     submissions.push({path,form});
     if(path==='/synthetic/browser/settings'&&form.action==='preview')html=renderSettingsPage({csrf,capital:'800',preview});
     else if(path==='/synthetic/browser/settings'&&form.action==='confirm')html=renderSettingsPage({csrf,capital:'1000',message:'Выделенный капитал обновлён'});
-    else if(path==='/synthetic/browser/logout'){loggedOut=true;return route.fulfill({status:303,headers:{location:origin+'/synthetic/browser/page'},body:''});}
+    // Playwright routes only the first request in a redirect chain. Keep the
+    // mock response terminal; the actual 303 + cookie revocation is tested in D1.
+    else if(path==='/synthetic/browser/logout'){loggedOut=true;html='<h1>Выход выполнен</h1><a href="/synthetic/browser/page">Главная</a>';}
    }
    if(!html)return route.fulfill({status:404,body:'not found'});
    return route.fulfill({status:200,contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"},body:html});
@@ -106,8 +111,11 @@ try{
   assert.equal(await page.getByRole('button',{name:'Подтвердить изменение'}).count(),0);
   await page.getByRole('link',{name:'Главная'}).click();
   await page.getByRole('button',{name:'Выйти'}).click();
-  await page.getByRole('heading',{name:'Сессия завершена'}).waitFor();
+  await page.getByRole('heading',{name:'Выход выполнен'}).waitFor();
   assert.deepEqual(submissions[2],{path:'/synthetic/browser/logout',form:{csrf}});
+  const denied=await page.goto(origin+'/synthetic/browser/page');
+  assert.equal(denied.status(),401);
+  await page.getByRole('heading',{name:'Сессия завершена'}).waitFor();
   assert.equal(submissions.length,3);
   assert.equal(outbound,0);
   console.log('DASHBOARD_SETTINGS_LAYOUT',width,'native preview, confirmation and logout passed');
