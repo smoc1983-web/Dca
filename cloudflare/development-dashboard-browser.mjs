@@ -2,7 +2,9 @@
 import {readBearer,matchesToken} from './synthetic-bearer.mjs';
 import {validateSessionConfig,issueSession,verifySession,readSessionCookie,sessionCookie} from './dashboard-session.mjs';
 import {readDashboard} from './dashboard-read.mjs';
-import {renderDashboardPage} from './dashboard-page.mjs';
+import {renderDashboardPage,renderHistoryPage} from './dashboard-page.mjs';
+import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
+import {LedgerWriteValidation} from './trade-store.mjs';
 const common={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"};
 const response=(status,code,extra={})=>Response.json({status},{status:code,headers:{...common,...extra}});
 // Workerd can represent an empty POST as a non-null empty stream.
@@ -22,7 +24,8 @@ async function emptyBody(request){
 export default {
  async fetch(request,env){
   const u=new URL(request.url),path=u.pathname;
-  if(env.DEV_BROWSER_MODE!=='synthetic'||u.search||!['/synthetic/browser/session','/synthetic/browser/page'].includes(path))return response('not-found',404);
+  const history=path==='/synthetic/browser/history';
+  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history'].includes(path))return response('not-found',404);
   const issue=path.endsWith('/session');
   if(request.method!==(issue?'POST':'GET'))return response('method-not-allowed',405,{Allow:issue?'POST':'GET'});
   try{
@@ -40,6 +43,13 @@ export default {
     return new Response(null,{status:303,headers:{...common,'Set-Cookie':cookie,Location:'/synthetic/browser/page'}});
    }
    if(!await verifySession(c,readSessionCookie(request),now))return response('unauthorized',401);
+   if(history){
+    try{
+     const options=historyOptions(u.searchParams);
+     const view=await readDashboardHistory(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,now,options});
+     return new Response(renderHistoryPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
+    }catch(error){if(error instanceof LedgerWriteValidation)return response('invalid-page',400);throw error;}
+   }
    const view=await readDashboard(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,now});
    return new Response(renderDashboardPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
   }catch{return response('unavailable',503);}
