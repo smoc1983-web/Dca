@@ -581,3 +581,7 @@
 ## 2026-12-01 — DCA-20261201-16 — Browser request quotas
 - dbc580e offline 46651012312 job 142654877964, D1 46651012315 job 142654878203 and Chromium 46651012296 job 142654877982 completed/success. Diagnostics verified.
 - Added bounded per-account synthetic fixed-window D1 quota, atomic upsert, separate issue/read buckets shared across sessions, auth+marker before quota, 429/Retry-After; no trade mutations or private request data. Four SQLite tests, expected 415 offline tests, Workerd concurrent multi-session acceptance. CI pending. Fixture 10 reads/60s, 2 issues/60s; not production policy, fixed-window boundary burst possible, edge and server API limit open. Next CI then chart data contract. No production changes.
+
+## 2026-12-01 — DCA-20261201-17 — Synthetic candle charts and journal levels
+- cb8f633 offline 46662096364 job 142694132099, D1 46662096203 job 142694132025 and Chromium 46662096306 job 142694131880 completed/success. Browser quotas verified.
+- Added active11 authenticated chart route and SVG renderer; explicit synthetic closed contiguous OHLC only, no fallback, stale label, exact recorded average/step prices and reviewed next DCA/TP; later levels unavailable. Four offline tests, 419 expected; trade-cycle, Workerd and Chromium chart assertions. Fixture read quota 12/60s only to fit extra checks. CI pending. No production changes; real source/model plan, owner login and external acceptance remain open. Next CI then review full six blocks and remaining external blockers.

@@ -12,7 +12,7 @@ import {COOKIE} from '../cloudflare/dashboard-session.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
 const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
-const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,ratePolicy:{windowMs:60000,readLimit:10,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
+const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
 let outbound=0;
 const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-browser.mjs',compatibilityDate:'2026-07-30',
  bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
@@ -81,9 +81,14 @@ try{
  const updated=await (await mf.dispatchFetch(history,{headers})).text();
  assert.match(updated,/101 USDT/);assert.doesNotMatch(updated,/private-/);
  assert.equal((await ledger.snapshot()).revision,rev);assert.equal(outbound,0);
- // Eight authenticated read attempts consumed, including invalid query parameters.
+ const chartUrl=origin+'/synthetic/browser/chart';
+ assert.equal((await mf.dispatchFetch(chartUrl)).status,401);
+ const chartRes=await mf.dispatchFetch(chartUrl+'?key=ADAUSDT%3A5m',{headers});
+ assert.equal(chartRes.status,200);assert.match(await chartRes.text(),/Свечи недоступны/);
+ assert.equal((await mf.dispatchFetch(chartUrl+'?key=SUIUSDT%3A5m',{headers})).status,400);
+ // Ten authenticated read attempts consumed, including invalid query parameters.
  const counts=await db.prepare("SELECT bucket,used FROM dev_dashboard_rate ORDER BY bucket").all();
- assert.deepEqual(counts.results,[{bucket:'issue',used:1},{bucket:'read',used:8}]);
+ assert.deepEqual(counts.results,[{bucket:'issue',used:1},{bucket:'read',used:10}]);
  const issued2=await mf.dispatchFetch(session,{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+gatewayToken}});
  assert.equal(issued2.status,303);
  const credential2=issued2.headers.get('Set-Cookie').split(';')[0];

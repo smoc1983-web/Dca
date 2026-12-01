@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {renderDashboardPage} from '../cloudflare/dashboard-page.mjs';
+import {projectChart} from '../cloudflare/dashboard-chart.mjs';
+import {renderDashboardPage,renderChartPage} from '../cloudflare/dashboard-page.mjs';
 import {projectDashboard} from '../cloudflare/dashboard-read.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const now=Date.UTC(2026,11,1);
@@ -46,6 +47,11 @@ try{
    if(screenshots){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:join(screenshots,width+'-'+name+'.png'),fullPage:true});}
    console.log('DASHBOARD_LAYOUT',width,name,JSON.stringify(geometry));
   }
+  const chart=projectChart({key:'ADAUSDT:5m',now,ledger:{revision:0,executions:[],cycles:[]},summary:null,series:{synthetic:true,key:'ADAUSDT:5m',candles:[{time:now-600000,open:'100',high:'102',low:'98',close:'101'},{time:now-300000,open:'101',high:'103',low:'99',close:'100'}]}});
+  await page.setContent(renderChartPage(chart));assert.equal(await page.locator('svg').count(),1);
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+  assert.equal(await page.locator('nav[aria-label="Торговые пары"] a').count(),11);
+  if(screenshots)await page.screenshot({path:join(screenshots,width+'-chart.png'),fullPage:true});
   assert.equal(outbound,0);await context.close();
  }
 }finally{await browser.close();}

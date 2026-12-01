@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
 import {createTelegramLedgerReader} from '../cloudflare/telegram-ledger-read.mjs';
+import {readDashboardChart} from '../cloudflare/dashboard-chart.mjs';
 import {readDashboard} from '../cloudflare/dashboard-read.mjs';
 import {renderDashboardPage} from '../cloudflare/dashboard-page.mjs';
 
@@ -89,6 +90,9 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(openDashboard.positions.rows[0].nextDca.price,'89.3');
  assert.equal(openDashboard.positions.rows[0].quantity,'0.4');
  assert.equal(openDashboard.positions.rows[0].unrealizedPnl,null);
+ const chart=await readDashboardChart(db,{synthetic:true,accountId,now:Date.now(),key:'ADAUSDT:5m'});
+ assert.deepEqual(chart.cycles[0].steps.slice(0,3).map(s=>s.price),['100','95','89.3']);
+ assert.equal(chart.cycles[0].steps[3].price,null);assert.equal(chart.market.status,'unavailable');
  const html=renderDashboardPage(openDashboard);
  assert.ok(html.includes('DCA2 · 89.3 USDT'));
  assert.ok(html.includes('Свечи недоступны'));

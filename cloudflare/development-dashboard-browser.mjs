@@ -3,7 +3,8 @@ import {readBearer,matchesToken} from './synthetic-bearer.mjs';
 import {validateSessionConfig,issueSession,verifySession,readSessionCookie,sessionCookie} from './dashboard-session.mjs';
 import {readDashboard} from './dashboard-read.mjs';
 import {readDashboardHealth} from './dashboard-health.mjs';
-import {renderDashboardPage,renderHistoryPage,renderHealthPage} from './dashboard-page.mjs';
+import {chartKey,readDashboardChart} from './dashboard-chart.mjs';
+import {renderDashboardPage,renderHistoryPage,renderHealthPage,renderChartPage} from './dashboard-page.mjs';
 import {historyOptions,readDashboardHistory} from './dashboard-history.mjs';
 import {LedgerWriteValidation} from './trade-store.mjs';
 import {DashboardRate} from './dashboard-rate.mjs';
@@ -26,8 +27,8 @@ async function emptyBody(request){
 export default {
  async fetch(request,env){
   const u=new URL(request.url),path=u.pathname;
-  const history=path==='/synthetic/browser/history';
-  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history','/synthetic/browser/health'].includes(path))return response('not-found',404);
+  const history=path==='/synthetic/browser/history',chart=path==='/synthetic/browser/chart';
+  if(env.DEV_BROWSER_MODE!=='synthetic'||(!history&&!chart&&u.search)||!['/synthetic/browser/session','/synthetic/browser/page','/synthetic/browser/history','/synthetic/browser/health','/synthetic/browser/chart'].includes(path))return response('not-found',404);
   const issue=path.endsWith('/session');
   if(request.method!==(issue?'POST':'GET'))return response('method-not-allowed',405,{Allow:issue?'POST':'GET'});
   try{
@@ -55,6 +56,14 @@ export default {
    if(path==='/synthetic/browser/health'){
     const view=await readDashboardHealth(env.DEV_BROWSER_DB,env.DEV_BROWSER_MONITOR_DB,{synthetic:true,accountId:c.accountId,now,policy:c.healthPolicy});
     return new Response(renderHealthPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
+   }
+   if(chart){
+    try{
+     const key=chartKey(u.searchParams);
+     const series=c.chartFixtures?.[key]??null;
+     const view=await readDashboardChart(env.DEV_BROWSER_DB,{synthetic:true,accountId:c.accountId,now,key,series});
+     return new Response(renderChartPage(view),{headers:{...common,'Content-Type':'text/html; charset=utf-8'}});
+    }catch(error){if(error instanceof LedgerWriteValidation)return response('invalid-chart',400);throw error;}
    }
    if(history){
     try{
