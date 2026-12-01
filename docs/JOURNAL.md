@@ -530,3 +530,7 @@
 
 ## 2026-12-01 — DCA-20261201-01 — Недельная история active11
 - dc11a2f offline CI 46416309277 job 141839764918 completed/success. Добавлены local active11 history and CLI: immutable snapshot digest, full rank recomputation from stored cost observations, append new file only, idempotency, conflicts/older cutoffs rejected; rank/score delta only with same eligible set; return/DD delta in pp, cutoff-based freshness. Four unit tests, expected 369 offline tests; CI pending. Only first archived actual cutoff 23.11, later fixtures synthetic. No new raw candles, independent provenance verification, scheduler or production changes. Next CI, then block 5 Telegram read-only if external source remains blocked.
+
+## 2026-12-01 — DCA-20261201-02 — Telegram read-only command boundary
+- 9c5de9c offline CI 46569768663 job 142377703223 completed/success. Active11 weekly history готова локально; новые свечи, источник и расписание остаются внешними блокерами. Начат блок 5.
+- Synthetic-only telegram-readonly.mjs: exact owner private chat/user, HMAC secret, timestamp, strict read commands and bot suffix; injected atomic claim and trusted read adapter, no network/real sender, no settings writes or orders. 5 unit tests, expected 374 offline tests, CI pending. Durable claim, HTTP ingress, concrete read adapters and deployment not implemented. Next CI then durable claim/rate limit with isolated D1 and read views. Production unchanged.
