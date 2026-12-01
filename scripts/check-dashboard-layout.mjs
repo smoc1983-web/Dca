@@ -1,0 +1,51 @@
+// Real Chromium layout test on synthetic SSR fixtures, no exchange or server credentials.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdirSync} from 'node:fs';
+import {join} from 'node:path';
+import {renderDashboardPage} from '../cloudflare/dashboard-page.mjs';
+import {projectDashboard} from '../cloudflare/dashboard-read.mjs';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const now=Date.UTC(2026,11,1);
+const empty=projectDashboard({now,cash:{opening:null,observation:null,revision:0},ledger:{revision:0,executions:[],cycles:[]},budget:{state:null},summary:null});
+const filled=structuredClone(empty);
+filled.balances={allocatedCapital:'800',held:'520.05078125',internalAvailable:'279.94921875',conservativeNewCash:'0',activeReservations:1,maxCycles:1,deficit:'0',remainingReserve:'481.01178125',reconciled:false,observation:{at:now-86400000,free:'760.961',locked:'0',freshness:'stale'}};
+filled.positions={total:2,shown:2,rows:[{source:'manual',symbol:'ADAUSDT',tf:'5m',quantity:'0.4',averageEntry:'97.5',cost:'39.039',realizedPnl:'0',completedDca:1,nextDca:{number:2,price:'89.3'},calculatedTp:'98.48',lastExecutionAt:now-60000},{source:'model',symbol:'TRXUSDT',tf:'15m',quantity:'0.123456789012345678901234',averageEntry:'0.123456789012345678901234',cost:'0.015241578750190519',realizedPnl:'0',lastExecutionAt:now-120000}]};
+const screenshots=process.env.DASHBOARD_SCREENSHOTS;
+if(screenshots)mkdirSync(screenshots,{recursive:true});
+const browser=await chromium.launch({headless:true});
+try{
+ for(const width of [320,360,393,768,1280]){
+  const context=await browser.newContext({viewport:{width,height:900},isMobile:width<768,hasTouch:width<768,deviceScaleFactor:1});
+  let outbound=0;await context.route('**/*',route=>{outbound++;return route.abort();});
+  const page=await context.newPage();
+  for(const [name,v] of [['empty',empty],['filled',filled]]){
+   await page.setContent(renderDashboardPage(v),{waitUntil:'load'});
+   assert.equal(await page.title(),'DCA800 — тестовая панель');
+   assert.equal(await page.locator('h1').innerText(),'DCA800');
+   const geometry=await page.evaluate(()=>{
+    const grid=document.querySelector('.grid'),p=document.querySelector('#positions .positions');
+    const table=document.querySelector('.tablewrap');
+    return {viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,
+     body:document.body.scrollWidth,grid:grid?getComputedStyle(grid).gridTemplateColumns.split(' ').length:0,
+     positions:p?getComputedStyle(p).gridTemplateColumns.split(' ').length:0,
+     tableWidth:table?.clientWidth,tableScroll:table?.scrollWidth};
+   });
+   assert.ok(geometry.scroll<=geometry.viewport+1&&geometry.body<=geometry.viewport+1,JSON.stringify({width,name,geometry}));
+   assert.ok(geometry.tableWidth<=geometry.viewport,JSON.stringify(geometry));
+   assert.equal(await page.locator('tbody tr').count(),11);
+   assert.ok(await page.getByText('Рейтинг устарел.',{exact:true}).isVisible());
+   if(name==='filled'){
+    assert.equal(geometry.grid,width<=340?1:width<=700?2:4);
+    assert.equal(geometry.positions,width<=700?1:2);
+    assert.ok(await page.getByText('DCA2 · 89.3 USDT',{exact:true}).isVisible());
+    assert.ok(await page.getByText('Сверка не пройдена: остаток не подтверждён.',{exact:true}).isVisible());
+   }else assert.ok(await page.getByText('Бюджет не настроен. Данные отсутствуют.',{exact:true}).isVisible());
+   await page.locator('nav a[href="#rating"]').click();
+   assert.equal(await page.evaluate(()=>location.hash),'#rating');
+   if(screenshots){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:join(screenshots,width+'-'+name+'.png'),fullPage:true});}
+   console.log('DASHBOARD_LAYOUT',width,name,JSON.stringify(geometry));
+  }
+  assert.equal(outbound,0);await context.close();
+ }
+}finally{await browser.close();}
