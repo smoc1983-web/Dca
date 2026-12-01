@@ -701,3 +701,7 @@
 
 ## 2026-12-01 — DCA-20261201-13 — Исправление конфигурации browser layout CI
 - Run 46649804094 failure before jobs (jobs=[]); workflow YAML run value started with quoted executable followed by arguments, invalid YAML. Dev e544e9b227ba52c4f4d73f4cff0dc365c883d2ac: changed to block scalar. Browser tests not yet run; no dashboard code changes. CI https://github.com/smoc1983-web/Dca/actions/runs/46649961378 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46649961506 in_progress/null. Annotation endpoint unavailable. Production unchanged.
+
+## 2026-12-01 — DCA-20261201-14 — Browser execution history
+- e544e9b Chromium 46649961378 job 142651177272 and offline 46649961506 job 142651177968 completed/success. Five viewport layouts verified in Chromium, not physical Android.
+- Dev c9c57b2eaaae28694a54548ba2e24e4e25939077: authenticated account-scoped indexed browser history, default20/max50, strict pinned revision cursor, allowlisted exact amounts and stream labels, no private IDs or audit reasons; SSR cards and page links. 3 offline tests, 408 expected; Workerd scenario correction between pages and unchanged ledger after reads. Diff 8 files. CI https://github.com/smoc1983-web/Dca/actions/runs/46650477524 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46650477575 in_progress/null; https://github.com/smoc1983-web/Dca/actions/runs/46650477364 in_progress/null. Next CI then health, rate limit and chart data contract; no production changes.
