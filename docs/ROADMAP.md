@@ -93,3 +93,7 @@
 
 ## 03.3 — отдельный учёт isolated collateral
 Статус: offline ядро и постоянный SQLite журнал 3338bad4dcadfcb69e9fc45813a1189f0cd25706, https://github.com/smoc1983-web/Dca/actions/runs/45883888809 completed/success, 201/201 (193+8). Scoped append-only/CAS и restart проверены. Сверка новых снимков, риск, stress, реальные правила площадки, межжурнальная атомарность, авторизация и D1 открыты. Лимит/порог защиты не утверждены. Production не изменён.
+
+
+## Актуализация 01.12.2026 (DCA-20261201-26)
+Актуальный dev 60206dca60c4e60deca9b6bff361f2a1aac8656c: 430/430 offline и Chromium на пяти размерах; D1 на 4212f45 (runtime не менялся). Синтетические /deposit, подтверждаемые настройки веб-панели, logout, durable session registry, cleanup и независимые API/browser quotas приняты локально. См. [повторный аудит шести блоков](SIX-BLOCK-AUDIT-2026-12-01.md), который уточняет предыдущие карточки статуса. Внешняя приёмка, фактические данные, идентификация и production остаются открытыми.
