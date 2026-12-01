@@ -29,3 +29,24 @@ test('dashboard HTTP is GET-only, authenticated, no-store and fail closed',async
   const r=await worker.fetch(request,e);assert.equal(r.status,code);assert.equal(r.headers.get('Cache-Control'),'no-store');assert.ok(!(await r.text()).includes(token));
  }
 });
+
+test('server API verifies bearer and account before quota and stops before journal on 429',async()=>{
+ const calls=[],policy={windowMs:1000,readLimit:1};
+ const db={prepare(sql){
+  calls.push(sql);
+  if(sql.startsWith('SELECT account_id'))return {first:async()=>({account_id:'a'})};
+  if(sql.startsWith('INSERT INTO dev_dashboard_api_rate'))return {bind(){return this;},async run(){return {meta:{changes:0}};}};
+  throw Error('Unexpected journal read');
+ }};
+ const env={DEV_DASHBOARD_MODE:'synthetic',DEV_DASHBOARD_CONFIG:{synthetic:true,accountId:'a',token,ratePolicy:policy},DEV_DASHBOARD_DB:db};
+ const req=(auth,path=url)=>new Request(path,{headers:auth?{Authorization:'Bearer '+auth}:{}});
+ assert.equal((await worker.fetch(req('B'.repeat(43)),env)).status,401);assert.equal(calls.length,0);
+ const wrong={...env,DEV_DASHBOARD_CONFIG:{...env.DEV_DASHBOARD_CONFIG,accountId:'b'}};
+ assert.equal((await worker.fetch(req(token),wrong)).status,503);assert.equal(calls.length,1);
+ for(const path of [url,url+'/page']){
+  const r=await worker.fetch(req(token,path),env);assert.equal(r.status,429);assert.equal(r.headers.get('Retry-After'),'1');assert.equal(r.headers.get('Cache-Control'),'no-store');
+ }
+ assert.equal(calls.length,5);
+ assert.equal((await worker.fetch(req(token),{...env,DEV_DASHBOARD_CONFIG:{...env.DEV_DASHBOARD_CONFIG,ratePolicy:null}})).status,503);
+ assert.equal(calls.length,5);
+});

@@ -42,3 +42,17 @@ test('missing policy, invalid time and unavailable table fail closed',async t=>{
  db.exec('DROP TABLE dev_dashboard_rate');
  await assert.rejects(store(db).admit({bucket:'read',now:1}));
 });
+
+test('server API quota is separate, shared by its readers and never admits issuance',async t=>{
+ const db=fixture(t),browser=store(db),api=store(db,{channel:'api',policy:{windowMs:1000,readLimit:2}});
+ const api2=store(db,{channel:'api',policy:{windowMs:1000,readLimit:2}});
+ await assert.rejects(api.admit({bucket:'issue',now:10000}),/Invalid/);
+ const results=await Promise.all([api,api2,api,api2].map(x=>x.admit({bucket:'read',now:10000})));
+ assert.equal(results.filter(x=>x.allowed).length,2);
+ assert.equal((await browser.admit({bucket:'read',now:10000})).allowed,true);
+ assert.equal((await browser.admit({bucket:'issue',now:10000})).allowed,true);
+ assert.equal(db.prepare('SELECT used FROM dev_dashboard_api_rate').get().used,2);
+ assert.equal((await api.admit({bucket:'read',now:9999})).allowed,false);
+ assert.equal((await api.admit({bucket:'read',now:11000})).allowed,true);
+ assert.throws(()=>store(db,{channel:'arbitrary'}),/policy/);
+});

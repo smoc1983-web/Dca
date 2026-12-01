@@ -7,6 +7,7 @@ on:
       - 'scripts/check-development-d1.mjs'
       - 'scripts/check-development-telegram.mjs'
       - 'scripts/check-development-dashboard.mjs'
+      - 'scripts/check-development-dashboard-api.mjs'
       - 'scripts/check-development-crosscheck-quota.mjs'
       - 'tests/fixtures/crosscheck-quota-cases.mjs'
       - 'scripts/check-development-crosscheck-cache.mjs'
@@ -43,6 +44,7 @@ jobs:
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-d1.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-telegram.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-dashboard.mjs
+      - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-dashboard-api.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-worker.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-development-diagnostics.mjs
       - run: NODE_PATH="$RUNNER_TEMP/dca-miniflare/node_modules" node scripts/check-monitoring-stand.mjs
