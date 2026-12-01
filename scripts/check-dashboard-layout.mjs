@@ -4,7 +4,7 @@ import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {projectChart} from '../cloudflare/dashboard-chart.mjs';
-import {renderDashboardPage,renderChartPage} from '../cloudflare/dashboard-page.mjs';
+import {renderDashboardPage,renderChartPage,renderSettingsPage} from '../cloudflare/dashboard-page.mjs';
 import {projectDashboard} from '../cloudflare/dashboard-read.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const now=Date.UTC(2026,11,1);
@@ -52,6 +52,65 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
   assert.equal(await page.locator('nav[aria-label="Торговые пары"] a').count(),11);
   if(screenshots)await page.screenshot({path:join(screenshots,width+'-chart.png'),fullPage:true});
-  assert.equal(outbound,0);await context.close();
+  // Fulfill a same-origin fixture in Chromium: native form navigation and submitted fields,
+  // not a claim that the real gateway or database is exercised by this layout test.
+  const origin='https://dashboard-layout.fixture',csrf='a'.repeat(64),code='b'.repeat(32);
+  const preview={code,expiresAt:now+60000,preview:{previousCapital:'800',proposedCapital:'1000',after:{held:'520.05078125',deficit:'0'},unchangedFreeCash:'279.94921875',afterCash:{conservativeNewCash:'0'},nextPlan:{total:'650.0634765625'},reasons:['CASH_RECONCILIATION_REQUIRED']}};
+  const submissions=[];
+  let loggedOut=false;
+  await context.route(origin+'/**',async route=>{
+   const request=route.request(),path=new URL(request.url()).pathname;
+   let html;
+   if(request.method()==='GET'&&path==='/synthetic/browser/page')html=loggedOut?'<h1>Сессия завершена</h1>':renderDashboardPage(filled,{settingsEnabled:true,csrf});
+   else if(request.method()==='GET'&&path==='/synthetic/browser/settings')html=renderSettingsPage({csrf,capital:'800'});
+   else if(request.method()==='POST'){
+    const form=Object.fromEntries(new URLSearchParams(request.postData()??''));
+    submissions.push({path,form});
+    if(path==='/synthetic/browser/settings'&&form.action==='preview')html=renderSettingsPage({csrf,capital:'800',preview});
+    else if(path==='/synthetic/browser/settings'&&form.action==='confirm')html=renderSettingsPage({csrf,capital:'1000',message:'Выделенный капитал обновлён'});
+    else if(path==='/synthetic/browser/logout'){loggedOut=true;return route.fulfill({status:303,headers:{location:origin+'/synthetic/browser/page'},body:''});}
+   }
+   if(!html)return route.fulfill({status:404,body:'not found'});
+   return route.fulfill({status:200,contentType:'text/html; charset=utf-8',headers:{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"},body:html});
+  });
+  async function checkControls(name){
+   const result=await page.evaluate(()=>{
+    const w=document.documentElement.clientWidth;
+    const controls=[...document.querySelectorAll('button,input:not([type=hidden])')].map(e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,height:r.height};});
+    return {w,scroll:document.documentElement.scrollWidth,controls};
+   });
+   assert.ok(result.scroll<=result.w+1,JSON.stringify({width,name,result}));
+   assert.ok(result.controls.length>0&&result.controls.every(r=>r.left>=-1&&r.right<=result.w+1&&r.height>=43),JSON.stringify({width,name,result}));
+  }
+  await page.goto(origin+'/synthetic/browser/page');
+  await checkControls('browser-home');
+  await page.getByRole('link',{name:'Торговый депозит'}).click();
+  await page.waitForURL(origin+'/synthetic/browser/settings');
+  await checkControls('settings');
+  assert.equal(await page.getByRole('button',{name:'Подтвердить изменение'}).count(),0);
+  assert.equal(await page.getByLabel('Новая сумма USDT').getAttribute('inputmode'),'decimal');
+  if(screenshots)await page.screenshot({path:join(screenshots,width+'-settings.png'),fullPage:true});
+  await page.getByRole('button',{name:'Предварительный расчёт'}).click();
+  assert.equal(submissions.length,0); // required input blocks empty form
+  await page.getByLabel('Новая сумма USDT').fill('1000');
+  await page.getByRole('button',{name:'Предварительный расчёт'}).click();
+  await page.getByRole('heading',{name:'Проверка изменения'}).waitFor();
+  assert.deepEqual(submissions,[{path:'/synthetic/browser/settings',form:{csrf,action:'preview',value:'1000'}}]);
+  await checkControls('preview');
+  assert.ok(await page.getByText('CASH_RECONCILIATION_REQUIRED',{exact:false}).isVisible());
+  if(screenshots)await page.screenshot({path:join(screenshots,width+'-settings-preview.png'),fullPage:true});
+  await page.getByRole('button',{name:'Подтвердить изменение'}).click();
+  await page.getByRole('status').waitFor();
+  assert.deepEqual(submissions[1],{path:'/synthetic/browser/settings',form:{csrf,action:'confirm',value:code}});
+  assert.equal(await page.getByRole('heading',{name:'Текущий капитал: 1000 USDT'}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Подтвердить изменение'}).count(),0);
+  await page.getByRole('link',{name:'Главная'}).click();
+  await page.getByRole('button',{name:'Выйти'}).click();
+  await page.getByRole('heading',{name:'Сессия завершена'}).waitFor();
+  assert.deepEqual(submissions[2],{path:'/synthetic/browser/logout',form:{csrf}});
+  assert.equal(submissions.length,3);
+  assert.equal(outbound,0);
+  console.log('DASHBOARD_SETTINGS_LAYOUT',width,'native preview, confirmation and logout passed');
+  await context.close();
  }
 }finally{await browser.close();}

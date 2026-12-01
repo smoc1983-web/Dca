@@ -91,3 +91,5 @@
 - 01.12.2026: synthetic Telegram /deposit and browser capital settings accepted (424 offline + local D1 + Chromium); active session registry and expiry cleanup added, pending CI. No real owner auth, real webhook, external D1 or production deployment. Existing positions, cash and audit are not changed by cleanup.
 
 - 01.12.2026: synthetic session hardening verified at afaac6e (427/427 + D1); server dashboard API separate account quota added, pending CI. Actual production limits, edge protection and identity remain external.
+
+- 01.12.2026: server API quota verified at bf4bacd (429/429 + local D1 + Chromium). Extended settings mobile layout and native form tests added; pending CI. Physical Android and external acceptance remain open.
