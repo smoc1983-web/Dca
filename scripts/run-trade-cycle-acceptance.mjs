@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {BudgetStore} from '../cloudflare/budget-store.mjs';
 import {CashStore} from '../cloudflare/cash-store.mjs';
 import {createTelegramLedgerReader} from '../cloudflare/telegram-ledger-read.mjs';
+import {readDashboard} from '../cloudflare/dashboard-read.mjs';
 
 export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const cycleId='cycle-ada',symbol='ADAUSDT',openingAt=Date.now()-60_000;
@@ -63,6 +64,11 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.match((await telegramRead({command:'settings',now:Date.now()})).text,/Лимит циклов: 1/);
  await assert.rejects(createTelegramLedgerReader(db,{synthetic:true,accountId:'wrong-account'})({command:'balance',now:Date.now()}),/scope/);
  assert.deepEqual(await status(),beforeTelegram);
+ const dashboard=()=>readDashboard(db,{synthetic:true,accountId,now:Date.now()});
+ const initialDashboard=await dashboard();
+ assert.equal(initialDashboard.balances.held,'520.05078125');
+ assert.equal(initialDashboard.balances.conservativeNewCash,'279.94921875');
+ assert.equal(initialDashboard.positions.total,0);
 
  await record(execution('start-a',1,'buy','100','0.1','0.01',0));
  const startPartial=(await budget.snapshot()).summary.cycles[0];
@@ -78,6 +84,10 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  assert.equal(dcaDone.summary.cycles[0].quantity,'0.4');
  assert.equal(dcaDone.summary.cycles[0].cost,'39.039');
  assert.equal(dcaDone.summary.cycles[0].nextDca.price,'89.3');
+ const openDashboard=await dashboard();
+ assert.equal(openDashboard.positions.rows[0].nextDca.price,'89.3');
+ assert.equal(openDashboard.positions.rows[0].quantity,'0.4');
+ assert.equal(openDashboard.positions.rows[0].unrealizedPnl,null);
  assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/Расчётный DCA2: 89\.3 USDT/);
 
  await record(execution('sell-a',4,'sell','110','0.1','0.011',null));
@@ -106,6 +116,10 @@ export async function runTradeCycleAcceptance({db,accountId,request,reconnect}){
  const report=await cashReport(cash);
  assert.equal(report.expectedQuoteCash,'804.917');
  assert.equal(report.realizedTradingPnl,'4.917');
+ const closedDashboard=await dashboard();
+ assert.equal(closedDashboard.statistics.manual.realizedPnl,'4.917');
+ assert.equal(closedDashboard.positions.total,0);
+ assert.equal(closedDashboard.balances.held,'0');
  assert.match((await telegramRead({command:'stats',now:Date.now()})).text,/Реализованный PnL \(включая частичные продажи\): 4\.917 USDT/);
  assert.match((await telegramRead({command:'positions',now:Date.now()})).text,/В журнале нет открытых позиций/);
  assert.equal(report.remainingPositionCost,'0');

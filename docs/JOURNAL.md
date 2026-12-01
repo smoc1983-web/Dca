@@ -549,3 +549,7 @@
 
 ## 2026-12-01 — DCA-20261201-07 — Сквозной Telegram synthetic HTTP ingress
 - 629d05e offline CI 46645867846 job 142636810589 и D1 46645868029 job 142636811892 completed/success. Добавлен отдельный synthetic-only POST handler, secret before bounded JSON, fixed ledger/monitor bindings, marker before durable claim, 8 read commands, no-store and prepared JSON only. 4 offline tests, 393 expected; новый workerd Miniflare scenario all 8, unauthorized, duplicate race, rate limit, no journal changes/zero outbound, CI pending. No real webhook/sender, retention and production acceptance open. Далее CI, исправить при необходимости, затем независимый блок 6 web panel. Production unchanged.
+
+## 2026-12-01 — DCA-20261201-08 — Dashboard structured read API
+- ae3e878 offline CI 46646340387 job 142638481896 и D1 46646340491 job 142638482396 completed/success. Block 5 synthetic end-to-end passed; real webhook/sender/retention external. Начат блок 6.
+- Structured synthetic dashboard snapshot: account marker, consistent 3 journals, allowlisted exact balance/positions/stats/rating, no private IDs, max40 displayed positions with total, no live quote or fabricated candle. GET-only server-to-server bearer API, no-store; not browser login. 4 offline tests, 397 expected, trade-cycle acceptance asserts exact reserve/DCA/PnL, CI pending. UI, browser session auth, pagination/rate limit, health and charts pending; no deployment. Далее CI then responsive UI + protected read paths.
