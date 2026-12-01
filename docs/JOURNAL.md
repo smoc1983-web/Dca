@@ -2,18 +2,13 @@
 
 Составлен 26.11.2026 по доступным исходникам, сохранённым отчётам и беседе. Это техническая история, не дословный архив общения. Старые запросы могли отменяться. Даты этапов отражают сохранённые материалы, а не независимый аудит каждого развёртывания.
 
-## Актуальная карточка состояния (26.11.2026)
-- Репозиторий smoc1983-web/Dca; main. Базовый снимок стратегии: f5f22bcf818f21d8ef68d1573d3c5d5b92db1be5; актуальный HEAD проверять в Git.
-- Код: cloudflare/; 19 независимых спотовых моделей, Telegram-сигналы, реальные сделки вручную. Архивы — история.
-- Офлайн CI dev/dca800-foundation, 5c9eba91132c8e29210f9ec718899bc5bd6b3048: completed/success, 193/193 (186+7); 03.3 synthetic isolated collateral accounting, https://github.com/smoc1983-web/Dca/actions/runs/45880102689. Production не проверен.
-- Владелец утвердил 01 журнал сделок, 02 Telegram, 03 общий депозит, 04 повторный бэктест, 06 рейтинг, 08 мониторинг, 09 веб-панель. 05/07/10 не утверждены.
-- Дополнительное требование 03.1: изменяемый общий торговый депозит и автоматическое масштабирование сумм покупок; проектная политика открытых циклов и формула описаны в ROADMAP.
-- Дополнительное утверждённое требование 03.2: отдельный маржинальный расчёт, максимальное плечо ×3; спотовая модель остаётся независимой. Конкретный режим счёта и риск-бюджет не согласованы.
-- Правило команды: Короткая команда владельца «Ок» / «ок» в контексте разработки DCA800 означает явное поручение продолжить следующий согласованный шаг, без повторного запроса подтверждения. Не отменяет остановку, отдельные запреты и требование отдельного разрешения на production.
-- Текущее поручение: автоматическая разработка. 01 — локальное ядро проверено; D1/миграция/авторизация/масштабирование остаются открытыми. Начаты 03/03.1 в тестовой ветке. Production не менять.
-- Следующий шаг: проверить CI https://github.com/smoc1983-web/Dca/actions/runs/45880102689, затем постоянный журнал isolated collateral с атомарным CAS и сверкой снимков, стресс-тест ограниченного пополнения, guard START/DCA, 06/08. Production не менять.
-- Автоматическое продолжение: владелец разрешил разработку всех девяти согласованных направлений по расписанию (ежечасно). Только dev-ветки, изолированные проверки, журнал и CI; рабочую версию не менять, main только документация.
-- Регламент: [AI-WORKFLOW.md](AI-WORKFLOW.md), план: [ROADMAP.md](ROADMAP.md), правила: [AGENTS.md](../AGENTS.md).
+## Актуальная карточка состояния (01.12.2026)
+- DCA800 smoc1983-web/Dca; main только документация; dev/dca800-foundation — разработка. Последний проверенный код 93255f20f215862837e04bb88f1813c5b94da559; HEAD проверять заново.
+- Исторический registry 19, профиль разработки active11; реальная торговля вручную, production не сверялся и не менялся.
+- CI: 419/419 offline, D1 и Chromium success (46664424763 / 46664424590 / 46664424085). [Аудит шести блоков](SIX-BLOCK-AUDIT-2026-12-01.md).
+- DCA-20261129-01: блоки 1–4 имеют synthetic/historical results и внешние блокеры; 5–6 read-only проверены, /deposit с подтверждением и browser settings ещё открыты. Не считать план полностью завершённым.
+- Следующий шаг: /deposit synthetic preview/confirm с одноразовым challenge, тремя ревизиями, аудитом и без торговых действий; затем browser settings и повторная сверка. Автоматическое продолжение только согласованных локальных задач; при исчерпании остановить. «Ок» означает продолжить. Production, секреты, реальные ордера, платные услуги вне разрешения.
+- Регламент [AI-WORKFLOW.md](AI-WORKFLOW.md), план [ROADMAP.md](ROADMAP.md), правила [AGENTS.md](../AGENTS.md). Старая карточка сохранена в истории Git.
 
 ## 1 ноября — исходная стратегия и исследования
 - Изучалась стратегия TradingView, сохранена v11. Исследовательские варианты v12/v12b/v13 находятся в archive/pine вместе с отчётом. Это варианты исследований, их нельзя автоматически считать текущей стратегией.
@@ -585,3 +580,7 @@
 ## 2026-12-01 — DCA-20261201-17 — Synthetic candle charts and journal levels
 - cb8f633 offline 46662096364 job 142694132099, D1 46662096203 job 142694132025 and Chromium 46662096306 job 142694131880 completed/success. Browser quotas verified.
 - Added active11 authenticated chart route and SVG renderer; explicit synthetic closed contiguous OHLC only, no fallback, stale label, exact recorded average/step prices and reviewed next DCA/TP; later levels unavailable. Four offline tests, 419 expected; trade-cycle, Workerd and Chromium chart assertions. Fixture read quota 12/60s only to fit extra checks. CI pending. No production changes; real source/model plan, owner login and external acceptance remain open. Next CI then review full six blocks and remaining external blockers.
+
+## 2026-12-01 — DCA-20261201-18 — Аудит шести блоков
+- Exact dev 93255f20f215862837e04bb88f1813c5b94da559: offline 46664424763 job 142702346986 confirmed from log 419/419, 0 fail/skipped/cancelled/todo; D1 46664424590 job 142702345696 and Chromium 46664424085 job 142702343289 completed/success. D1 log: 5 executions, held 520.05078125, PnL 4.917, cash 804.917, reserve 0, all synthetic; Chromium artifact 15494309788. Аудит [SIX-BLOCK-AUDIT-2026-12-01.md](SIX-BLOCK-AUDIT-2026-12-01.md). Исторические и синтетические проверки не подтверждают production.
+- Исходное поручение DCA-20261129-01 дополнительно требует /deposit с подтверждением и настройки браузера. Эти локальные функции не реализованы; полное завершение не заявлять. Следующий шаг /deposit preview+одноразовое подтверждение+CAS+audit без freeCash/торговли, затем browser settings. Внешние блокеры: котировки/лицензия, независимые свечи/OOS/портфель, venue rules, внешняя D1, реальный owner login/webhook, production acceptance. Не прекращать локальное согласованное продолжение преждевременно; после исчерпания локальных задач остановить. Production не менялся.
