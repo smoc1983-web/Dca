@@ -7,11 +7,12 @@ import {readHealth} from '../cloudflare/health-read.mjs';
 import {SourceMetrics,observeSourceRequest} from '../cloudflare/source-metrics.mjs';
 import {DeliveryAudit} from '../cloudflare/delivery-audit.mjs';
 import {HealthNotices} from '../cloudflare/health-notices.mjs';
+import {TelegramClaimStore} from '../cloudflare/telegram-claim-store.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const mf=new Miniflare({modules:true,script:'export default {}',d1Databases:['DB']});
 try {
  const db=await mf.getD1Database('DB');
- for(const name of ['schema','futures-store-schema','isolated-collateral-schema','isolated-preflight-schema','operational-telemetry-schema']){
+ for(const name of ['schema','futures-store-schema','isolated-collateral-schema','isolated-preflight-schema','operational-telemetry-schema','telegram-claim-schema']){
   const sql=readFileSync(new URL('../cloudflare/'+name+'.sql',import.meta.url),'utf8');
   await db.batch(sql.trim().split(/;\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>db.prepare(x)));
  }
@@ -53,5 +54,12 @@ try {
  assert.equal((await notices.claim({...incident,health})).result,'rate-limited');
  assert.equal((await notices.claim({...incident,health,now:now+1000})).kind,'recovered');
  assert.equal((await db.prepare('SELECT COUNT(*) AS count FROM alerts').first()).count,0);
+ const commandPolicy={synthetic:true,botScope:'fixture',limit:2,windowMs:1000};
+ const commands=new TelegramClaimStore(db,commandPolicy),other=new TelegramClaimStore(db,commandPolicy);
+ const commandResults=await Promise.all([1,2,3,4].map((updateId,i)=>(i%2?commands:other).claim({updateId,now})));
+ assert.equal(commandResults.filter(x=>x==='claimed').length,2);
+ assert.equal(commandResults.filter(x=>x==='rate-limited').length,2);
+ assert.equal(await new TelegramClaimStore(db,commandPolicy).claim({updateId:3,now:now+1000}),'duplicate');
+ assert.equal(await commands.claim({updateId:5,now:now+1000}),'claimed');
  console.log('Miniflare D1: synthetic preflight, health, source metrics, delivery transitions and notices passed');
 } finally {await mf.dispose();}
