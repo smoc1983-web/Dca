@@ -6,6 +6,9 @@ on:
       - 'cloudflare/dashboard-*.mjs'
       - 'cloudflare/telegram-rating-archive.mjs'
       - 'scripts/check-dashboard-layout.mjs'
+      - 'scripts/build-dashboard-preview.mjs'
+      - 'scripts/check-dashboard-preview.mjs'
+      - 'demo/dca800-preview.html'
       - '.github/workflows/dashboard-layout.yml'
   workflow_dispatch:
 permissions:
@@ -31,3 +34,11 @@ jobs:
           name: synthetic-dashboard-screenshots
           path: ${{ runner.temp }}/dashboard-screenshots
           if-no-files-found: warn
+      - run: |
+          node scripts/build-dashboard-preview.mjs "$RUNNER_TEMP/dca800-preview.html"
+          cmp demo/dca800-preview.html "$RUNNER_TEMP/dca800-preview.html"
+          NODE_PATH="$RUNNER_TEMP/dca-browser/node_modules" node scripts/check-dashboard-preview.mjs "$RUNNER_TEMP/dca800-preview.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dca800-offline-preview
+          path: ${{ runner.temp }}/dca800-preview.html

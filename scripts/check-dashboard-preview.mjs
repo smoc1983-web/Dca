@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+const {chromium}=createRequire(import.meta.url)('playwright');
+const browser=await chromium.launch();
+try{
+ const page=await browser.newPage({viewport:{width:393,height:900},isMobile:true,hasTouch:true});
+ let outbound=0;await page.route(/^https?:/,r=>{outbound++;return r.abort();});
+ await page.goto(pathToFileURL(process.argv[2]).href);
+ await page.getByRole('heading',{name:'DCA800',exact:true}).waitFor();
+ assert.equal(await page.locator('#demo-out tbody tr').count(),11);
+ await page.getByRole('link',{name:'История',exact:true}).click();
+ await page.getByRole('link',{name:'Следующая страница'}).first().click();
+ await page.getByText('Модельное исполнение',{exact:true}).waitFor();
+ await page.getByRole('link',{name:'Главная'}).click();
+ await page.getByRole('link',{name:'Диагностика'}).click();
+ await page.getByText('Требуется внимание',{exact:true}).waitFor();
+ await page.getByRole('link',{name:'Главная'}).click();
+ await page.getByRole('link',{name:'Графики'}).click();
+ await page.getByText('DCA2 · 89.3 USDT',{exact:true}).waitFor();
+ await page.getByRole('link',{name:'TRXUSDT · 15m'}).click();
+ await page.getByText('Модель отсутствует в тестовом хранилище.',{exact:true}).waitFor();
+ await page.getByRole('link',{name:'Главная'}).click();
+ await page.getByRole('link',{name:'Торговый депозит'}).click();
+ await page.getByLabel('Новая сумма USDT').fill('1000');
+ await page.getByRole('button',{name:'Предварительный расчёт'}).click();
+ await page.getByRole('heading',{name:'Проверка изменения'}).waitFor();
+ await page.getByRole('button',{name:'Подтвердить изменение'}).click();
+ await page.getByRole('heading',{name:'Текущий капитал: 1000 USDT'}).waitFor();
+ await page.getByRole('link',{name:'Главная'}).click();
+ await page.getByRole('button',{name:'Выйти'}).click();
+ await page.getByRole('button',{name:'Начать снова'}).click();
+ await page.getByRole('heading',{name:'DCA800',exact:true}).waitFor();
+ assert.equal(await page.locator('#demo-out .metric strong').first().textContent(),'800 USDT');
+ assert.equal(outbound,0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
+ console.log('Offline demo: navigation, model, capital preview/confirm, logout/reset, zero outbound passed');
+}finally{await browser.close();}

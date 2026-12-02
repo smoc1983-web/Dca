@@ -614,3 +614,6 @@
 
 ## 2026-12-02 — DCA-20261202-01 — Дополнительные страницы веб-панели
 - 81d9a15 offline 46673720031 job 142735677106 completed/success (log 433/433, zero fail/skipped), D1 46673719813 job 142735674708 completed/success. Dispatch gate accepted locally. Extended Chromium checks at 5 widths for empty/filled history, exact decimals and revision-pinned pagination link, unavailable/degraded health, open/stale model chart. Existing tests retained, screenshots/no external requests, no runtime changes. Attempt retention deliberately preserves all IDs and unresolved claims; no deletion until explicit operational policy, safe dedup horizon and recovery rules. CI pending. Next verify exact CI and update final audit; no production changes.
+
+## 2026-12-02 — DCA-20261202-03 — Автономное демо веб-панели
+- Владелец согласовал отдельную тестовую панель. Доступ управления Cloudflare/D1 недоступен; внешний Worker не развёрнут. Portable HTML из существующих SSR renderers, синтетических fixtures и архивного рейтинга; локальный фиксированный сценарий 800→1000, имитация выхода/сброс, no network/CSP. Не настоящий login, D1 или серверная запись. Генератор, воспроизводимость и Chromium smoke добавлены; CI ожидается. Production не изменён. Внешний стенд остаётся отдельной задачей.
