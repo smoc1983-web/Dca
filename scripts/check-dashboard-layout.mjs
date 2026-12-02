@@ -4,14 +4,24 @@ import {createRequire} from 'node:module';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {projectChart} from '../cloudflare/dashboard-chart.mjs';
-import {renderDashboardPage,renderChartPage,renderSettingsPage} from '../cloudflare/dashboard-page.mjs';
+import {renderDashboardPage,renderChartPage,renderSettingsPage,renderHistoryPage,renderHealthPage} from '../cloudflare/dashboard-page.mjs';
 import {projectDashboard} from '../cloudflare/dashboard-read.mjs';
+import {projectModelLevels} from '../cloudflare/dashboard-model-levels.mjs';
+import {projectDashboardHealth} from '../cloudflare/dashboard-health.mjs';
 const {chromium}=createRequire(import.meta.url)('playwright');
 const now=Date.UTC(2026,11,1);
 const empty=projectDashboard({now,cash:{opening:null,observation:null,revision:0},ledger:{revision:0,executions:[],cycles:[]},budget:{state:null},summary:null});
 const filled=structuredClone(empty);
 filled.balances={allocatedCapital:'800',held:'520.05078125',internalAvailable:'279.94921875',conservativeNewCash:'0',activeReservations:1,maxCycles:1,deficit:'0',remainingReserve:'481.01178125',reconciled:false,observation:{at:now-86400000,free:'760.961',locked:'0',freshness:'stale'}};
 filled.positions={total:2,shown:2,rows:[{source:'manual',symbol:'ADAUSDT',tf:'5m',quantity:'0.4',averageEntry:'97.5',cost:'39.039',realizedPnl:'0',completedDca:1,nextDca:{number:2,price:'89.3'},calculatedTp:'98.48',lastExecutionAt:now-60000},{source:'model',symbol:'TRXUSDT',tf:'15m',quantity:'0.123456789012345678901234',averageEntry:'0.123456789012345678901234',cost:'0.015241578750190519',realizedPnl:'0',lastExecutionAt:now-120000}]};
+const historyBase={version:'synthetic-dashboard-history-v1',synthetic:true,readOnly:true,revision:50,limit:20,rows:[],next:null};
+const row={version:1,source:'manual',symbol:'ADAUSDT',tf:'5m',time:now-60000,side:'buy',price:'0.123456789012345678901234',quantity:'123456789012345678.123456',notional:'12345678901234.123456789012',fee:'0.123456789012345678901234',feeAsset:'USDT',feeQuote:'0.123456789012345678901234',dca:0};
+const historyFilled={...historyBase,rows:[row,{...row,source:'model',symbol:'TRXUSDT',tf:'15m',dca:2,side:'sell'}],next:{before:30,revision:50}};
+const healthEmpty=projectDashboardHealth({health:null,metrics:null,delivery:null,now,windowMs:86400000});
+const healthFilled=projectDashboardHealth({health:{status:'degraded',mode:'shadow',checks:['active-models-missing','candles-overdue','delivery-needs-review'],tick:{lastSuccessMinute:Math.floor(now/60000)-1,lastMarketTimestamp:now-60000,latest:{failures:2}},models:{missing:['a'],delayed:['b'],unreadable:[]},queue:{pending:{count:3},sending:{count:1},uncertain:{count:1}},heldCount:2,daily:{expected:true,status:'pending'}},metrics:{status:'available',samples:[{source:'binance-vision',outcome:'rate-limited',count:3,lastAt:now-60000},{source:'telegram',outcome:'ok',count:7,lastAt:now-60000}]},delivery:{status:'available',needsReview:true,states:{pending:{count:3},sending:{count:1},uncertain:{count:1},delivered:{count:7}}},now,windowMs:86400000});
+const modelRow={key:'ADAUSDT:5m',rev:7,next_close:now+300000,model:JSON.stringify({symbol:'ADAUSDT',tf:'5m',params:{symbol:'ADAUSDT',drops:[.05,.06,.08,.10,.12],tp:.03,tick:.01},s:{lastTime:now-300000,qty:.4,average:97.5,dca:1,lastEntry:95,cycleStart:100,cycleStartedAt:now-600000}})};
+const modelOpen=projectModelLevels({row:modelRow,key:modelRow.key,now});
+const modelStale=projectModelLevels({row:modelRow,key:modelRow.key,now:now+600001});
 const screenshots=process.env.DASHBOARD_SCREENSHOTS;
 if(screenshots)mkdirSync(screenshots,{recursive:true});
 const browser=await chromium.launch({headless:true});
@@ -52,6 +62,37 @@ try{
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+1));
   assert.equal(await page.locator('nav[aria-label="Торговые пары"] a').count(),11);
   if(screenshots)await page.screenshot({path:join(screenshots,width+'-chart.png'),fullPage:true});
+  // Additional SSR routes: verify text, geometry, and empty/error states on every viewport.
+  async function checkPage(name,html){
+   await page.setContent(html,{waitUntil:'load'});
+   const g=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth,positions:document.querySelector('.positions')?getComputedStyle(document.querySelector('.positions')).gridTemplateColumns.split(' ').length:0,clipped:[...document.querySelectorAll('dd, article, nav a')].filter(e=>e.scrollWidth>e.clientWidth+1).length}));
+   assert.ok(g.scroll<=g.viewport+1&&g.body<=g.viewport+1&&g.clipped===0,JSON.stringify({width,name,g}));
+   if(g.positions)assert.equal(g.positions,width<=700?1:2);
+   if(screenshots)await page.screenshot({path:join(screenshots,width+'-'+name+'.png'),fullPage:true});
+   console.log('DASHBOARD_AUX_LAYOUT',width,name,JSON.stringify(g));
+  }
+  await checkPage('history-empty',renderHistoryPage(historyBase));
+  assert.ok(await page.getByText('На этой странице нет исполнений.',{exact:true}).isVisible());
+  assert.equal(await page.getByRole('link',{name:'Следующая страница'}).count(),0);
+  await checkPage('history-filled',renderHistoryPage(historyFilled));
+  assert.equal(await page.locator('article').count(),2);
+  assert.ok(await page.getByText('Ручное исполнение',{exact:true}).isVisible());
+  assert.ok(await page.getByText('Модельное исполнение',{exact:true}).isVisible());
+  assert.equal(await page.getByRole('link',{name:'Следующая страница'}).first().getAttribute('href'),'/synthetic/browser/history?limit=20&before=30&revision=50');
+  await checkPage('health-unavailable',renderHealthPage(healthEmpty));
+  assert.ok(await page.getByText('Диагностика недоступна.',{exact:true}).isVisible());
+  await checkPage('health-degraded',renderHealthPage(healthFilled));
+  assert.ok(await page.getByText('Требуется внимание',{exact:true}).isVisible());
+  assert.ok(await page.getByText('Требуется сверка доставки',{exact:true}).isVisible());
+  assert.ok(await page.getByRole('heading',{name:'binance-vision'}).isVisible());
+  await checkPage('model-open',renderChartPage({...chart,modelState:modelOpen}));
+  assert.equal(await page.locator('svg').count(),2);
+  assert.ok(await page.getByText('DCA2 · 89.3 USDT',{exact:true}).isVisible());
+  assert.ok(await page.getByRole('heading',{name:'Отдельное состояние модели'}).isVisible());
+  await checkPage('model-stale',renderChartPage({...chart,modelState:modelStale}));
+  assert.equal(await page.locator('svg').count(),1);
+  assert.equal(await page.getByText('DCA2 · 89.3 USDT',{exact:true}).count(),0);
+  assert.ok(await page.getByText('Состояние модели устарело. Расчётные уровни скрыты.',{exact:true}).isVisible());
   // Fulfill a same-origin fixture in Chromium: native form navigation and submitted fields,
   // not a claim that the real gateway or database is exercised by this layout test.
   const origin='https://dashboard-layout.fixture',csrf='a'.repeat(64),code='b'.repeat(32);
