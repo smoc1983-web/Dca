@@ -35,3 +35,5 @@ Synthetic model-level panel: explicit modelLevelsEnabled fixture opt-in; separat
 02.12.2026: auxiliary layout acceptance added for history empty/filled (long exact decimal fields, source labels, revision-pinned next link), unavailable/degraded health and open/stale model charts. Five CSS widths, document overflow and clipped controls/values checks, screenshots, no outbound. Existing settings and home tests retained. No server runtime change, physical Android not tested; CI pending.
 
 03.12.2026: dedicated stand entrypoint and nondeployable example configuration; see [external dashboard acceptance](DASHBOARD-EXTERNAL-ACCEPTANCE.md). Local wrapper validation and Workerd browser acceptance pending CI. No Cloudflare deployment or real owner login.
+
+03.12.2026: 4a16059 offline 435/435; Workerd startup rejected named string export STAND_ACCOUNT. Moved configuration helper into separate module; entrypoint default-only; added export-shape regression, unchanged acceptance/security checks. New CI pending.
