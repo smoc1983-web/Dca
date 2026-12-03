@@ -13,11 +13,11 @@ import {sessionHash} from '../cloudflare/dashboard-browser-security.mjs';
 import {CapitalConfirmation} from '../cloudflare/capital-confirm.mjs';
 const {Miniflare}=createRequire(import.meta.url)('miniflare');
 const root=fileURLToPath(new URL('../',import.meta.url));
-const origin='https://dashboard.fixture',accountId='a',gatewayToken='B'.repeat(43);
+const origin='https://dashboard.fixture',accountId='dca800-dashboard-test',gatewayToken='B'.repeat(43);
 const config={synthetic:true,accountId,ownerId:'owner',origin,signingKey:'A'.repeat(43),gatewayToken,ttlSeconds:60,settingsEnabled:true,settingsTtlMs:60000,modelLevelsEnabled:true,ratePolicy:{windowMs:60000,readLimit:12,issueLimit:2},healthPolicy:{maxTickAgeMs:120000,candleGraceMs:60000,pendingAgeMs:60000,dailyGraceMs:60000,dailyEnabled:false,sourceWindowMs:86400000}};
 let outbound=0;
-const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-browser.mjs',compatibilityDate:'2026-07-30',
- bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_CONFIG:config},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
+const mf=new Miniflare({modules:true,modulesRoot:root,scriptPath:root+'cloudflare/development-dashboard-stand.mjs',compatibilityDate:'2026-07-30',
+ bindings:{DEV_BROWSER_MODE:'synthetic',DEV_BROWSER_STAND:'isolated-dashboard-v1',DEV_BROWSER_ORIGIN:origin,DEV_BROWSER_CONFIG_JSON:JSON.stringify(config)},d1Databases:{DEV_BROWSER_DB:'dashboard',DEV_BROWSER_MONITOR_DB:'monitor'},
  outboundService:()=>{outbound++;return new Response(null,{status:500});}});
 try{
  // Remove standalone SQL comments before splitting on CREATE; preserve trigger bodies.

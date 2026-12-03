@@ -1,0 +1,27 @@
+{
+  "name": "dca800-dashboard-test",
+  "main": "development-dashboard-stand.mjs",
+  "compatibility_date": "2026-07-30",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": []
+  },
+  "vars": {
+    "DEV_BROWSER_MODE": "synthetic",
+    "DEV_BROWSER_STAND": "isolated-dashboard-v1",
+    "DEV_BROWSER_ORIGIN": "https://REPLACE-WITH-APPROVED-TEST-HOST.invalid"
+  },
+  "d1_databases": [
+    {
+      "binding": "DEV_BROWSER_DB",
+      "database_name": "dca800-dashboard-test-ledger",
+      "database_id": "REPLACE_WITH_NEW_TEST_LEDGER_UUID"
+    },
+    {
+      "binding": "DEV_BROWSER_MONITOR_DB",
+      "database_name": "dca800-dashboard-test-monitor",
+      "database_id": "REPLACE_WITH_NEW_TEST_MONITOR_UUID"
+    }
+  ]
+}
